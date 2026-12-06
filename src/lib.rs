@@ -38,8 +38,8 @@
 //!
 //! Verification refuses unless both halves check against the same message: `pq_verify` here
 //! returns `Err` for any failure including a wrong-length key, and the composite check lives
-//! in the other repository as `qns-native::verify_hybrid_with`. Neither returns a success it
-//! could not substantiate.
+//! in the other repository as `qns_native::verify::verify_hybrid_with`. Neither returns a
+//! success it could not substantiate.
 //!
 //! # Scope, stated honestly
 //!
