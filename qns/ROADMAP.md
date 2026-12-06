@@ -20,30 +20,72 @@ bytes that contain the classical key, the classical signature and the message, s
 from two different records no longer verifies. That is what `a_naive_concatenation_is_refused`
 grades.
 
-## Phase 0 gap — the binding runs one way
+## Phase 0 gap — the binding runs one way in the record, both ways in the crate
 
-The rule is not yet symmetric, and the difference matters for a claim about swapping halves.
-`bind_message()` is the only consumer of `BIND_TAG`, so the classical signature says nothing about
-`pq_pk`, and the verifier learns which post-quantum key to use from the sidecar it is being asked
-to accept. Measured on `station-a.bin`: replace `PQ_PK` and `PQ_SIG` together, using a key the
-record never named and a signature that key genuinely made, and `verify-pqc` prints `HYBRID OK`
-with the original record digest at exit 0. Nobody forged anything; the post-quantum guarantee was
-removed and the report still says both halves checked.
+The rule was asymmetric: `bind_message()` was the only consumer of `BIND_TAG`, so the classical
+signature said nothing about `pq_pk` and the verifier learned which post-quantum key to use from the
+sidecar it was being asked to accept. Measured on `station-a.bin`: replace `PQ_PK` and `PQ_SIG`
+together, using a key the record never named and a signature that key genuinely made, and
+`verify-pqc` printed `HYBRID OK` with the original record digest at exit 0. Nobody forged anything;
+the post-quantum guarantee was removed and the report still said both halves checked.
 
-Closing it is a record format step, not a crate step, and it is listed ahead of the substrate work
-because it changes what QNS is allowed to claim:
+The check now exists. `pq_verify()` takes a span offset, reads the 32 bytes there, and refuses with
+`Error::PqBindMismatch` unless they equal `SHA-256("CR8QNC/bind" || pq_pk)` for the key supplied. On
+the same 35-byte span from `station-a.bin`, extended with the bound field at offset 35, the same
+substituted pair that the previous binary accepted at rc 0 now comes back rc 1, while the owner's
+pair still verifies at rc 0 and the substituted pair verifies against a span that names *its* key —
+so the refusal is the binding and not a broken fixture. `qnc verify` requires `--pq-bind-at` and
+exits 2 without it, because an unbound verification that prints the same line as a bound one is the
+defect this closes.
 
-1. Carry `pq_bind = SHA-256("CR8QNC/bind" || pq_pk)` in a 32-byte field inside the signed span, so
-   the classical half commits to the post-quantum key. This re-signs every committed fixture and
-   moves `specs/qns/record.v1.json`, so it goes through the schema generator rather than a patch to
-   the codec.
-2. Land the refusal row in the same change: a sidecar whose pair is wholly substituted must come
-   back `PostQuantumRefused`. It fails today, so the row and the field are one commit, not two.
-3. Add the matching mutant to `tools/teeth-sweep.sh` so the new row is shown to have teeth.
+Recorded 2026-12-06T22:51Z on branch `phase0-pq-bind`. The sweep table, because `build/` is ignored
+and the file it writes is not a tracked artifact:
+
+```text
+M1-schnorr-not-committed    KILLED  2  swapping_in_another_classical_signature_refuses
+M2-pkbip-not-committed      KILLED  1  swapping_in_another_classical_key_refuses
+M3-absent-signature-accepted KILLED 1  wrong_widths_refuse_before_any_cryptography
+M4-halves-checked-separately KILLED 5  a_naive_concatenation_is_refused
+M5-span-pin-not-checked      KILLED 3  a_wholly_substituted_post_quantum_pair_refuses
+CONTROL-restored             GREEN  15 -
+```
+
+The same substituted pair, both binaries, one input set (`record` = the first 35 bytes of
+`specs/qns/fixtures-signed/station-a.bin`, `schnorr` = its last 64, span = record + the bound field):
+
+```text
+pre-fix binary, verify --pq-pk B --pq <B's signature over the owner's span>   QNC VERIFY OK    rc=0
+this branch,     same pair, --pq-bind-at 35                                   QNC VERIFY FAIL  rc=1
+                 the span's pq_bind bytes are not SHA-256(BIND_TAG || pq_pk) for the key supplied
+this branch,     owner's pair, --pq-bind-at 35                                QNC VERIFY OK    rc=0
+this branch,     B's pair against a span naming B (control)                   QNC VERIFY OK    rc=0
+this branch,     owner's pair, no --pq-bind-at                                 qnc: verify needs… rc=2
+```
+
+What is left is the record, and it is why this is a branch and not `main`:
+
+1. **Outstanding.** Carry `pq_bind = SHA-256("CR8QNC/bind" || pq_pk)` in a 32-byte field inside the
+   signed span, declared in `specs/qns/record.v1.json` before `sig` and emitted by
+   `tools/qschema.mjs`, so the classical half commits to the post-quantum key. This re-signs every
+   committed fixture, moves the span length by 32 bytes, and re-points roughly twenty pinned
+   digests and span literals across `manifest.json`, `tools/qns-wire.mjs`, `qns-native/src/query.rs`
+   and the `cr8-extension` tests. It also has to decide whether `version` stays 1 or the schema is
+   published as `record.v2.json`, because a v1 reader pointed at a v2 record does not misparse it
+   quietly — it reads the wrong bytes as the signature.
+2. **Landed in the crate, outstanding in QNS.** The refusal rows are here (`tests/hybrid.rs` rows
+   `a_wholly_substituted_post_quantum_pair_refuses`, `a_span_that_does_not_carry_the_bound_field_refuses`,
+   `the_bound_field_names_exactly_one_key`, and the flipped assertion in
+   `a_signature_under_another_post_quantum_key_refuses`). `qns-native` still calls the helper without
+   an offset, so its `verify-pqc` rows go red the moment they point at this binary and need the same
+   change: pass the generated field offset through `pq::check_with` and land the sidecar substitution
+   row on the wire.
+3. **Landed.** Mutant `M5-span-pin-not-checked` in `tools/teeth-sweep.sh` neutralizes the comparison
+   and is killed by the substitution row; the sweep reports 5 mutants killed and a green control.
 
 Until item 1 lands, write the guarantee as: the halves are bound so that neither can be re-paired
 with another record's bytes, and the post-quantum key is trusted by whatever names it outside the
-record.
+record. That sentence is still the true one about a deployed QNS record, and it is the one published
+in the 2026-12-06 lattice notice.
 
 ## Phase 1 — an arithmetic substrate in Qassembly
 

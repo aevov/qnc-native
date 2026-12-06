@@ -15,9 +15,17 @@ publish = false
 # host, and that version does not build against digest 0.11.3. orisha's lock carries the
 # 0.10.8/0.10.7 pair that does; Cargo.lock in this repository is seeded from it, and
 # tools/provenance-check.sh refuses a lock whose ml-dsa or sha3 line drifts from orisha's.
+#
+# sha2 is here for one call: SHA-256("CR8QNC/bind" || pq_pk), the value a QNS record carries
+# inside its signed span so the classical half names the post-quantum key. It is the same
+# primitive BIP-340's tagged hash and user/cr8pkg.c:234 already use, and it is pinned to
+# 0.10.9 rather than 0.11.0 because 0.11 wants digest 0.11, which would split this lock's
+# single digest 0.10.7 graph in two. Writing our own compression function would be the
+# second opinion the paragraph above refuses.
 [dependencies]
 ml-dsa = "=0.1.0-rc.2"
 sha3 = "=0.10.8"
+sha2 = "=0.10.9"
 digest = "=0.10.7"
 
 # No rand_core: the seed is supplied by the caller and key generation is deterministic,

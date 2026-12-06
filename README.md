@@ -12,8 +12,9 @@ one text format; see [`qns/INTEGRATION.md`](qns/INTEGRATION.md).
 
 | Claim | Evidence |
 | --- | --- |
-| The binding rule works | `cargo test` — 12 rows, green |
-| Each rule can fail | `sh tools/teeth-sweep.sh` — 4 mutants, each kills its own row, control green |
+| The binding rule works | `cargo test` — 15 rows, green |
+| Each rule can fail | `sh tools/teeth-sweep.sh` — 5 mutants, each kills its own row, control green |
+| The span can name the post-quantum key | row `a_wholly_substituted_post_quantum_pair_refuses`, killed by mutant `M5-span-pin-not-checked`; the record field itself is `qns/ROADMAP.md` phase 0 item 1 |
 | The widths are what the code says | `qnc selftest` prints `WIDTHS seed=32 pq_pk=1952 pq_sig=3309 schnorr=64 pk_bip=32` |
 | It is quantum-native compute | **No.** Not yet. |
 
@@ -33,16 +34,24 @@ reimplementing the curve.
 A signature is over a length-prefixed concatenation with a domain tag:
 
 ```
-bind = "CR8QNC/bind" || u32_le(pk_bip.len()) || u32_le(schnorr.len()) || pk_bip || schnorr || message
+bind    = "CR8QNC/bind" || u32_le(pk_bip.len()) || u32_le(schnorr.len()) || pk_bip || schnorr || message
+pq_bind = SHA-256("CR8QNC/bind" || pq_pk)   -- carried inside `message`, which is the signed span
 ```
 
 and ML-DSA-65 signs `bind`. `pk_bip` is the publisher's 32-byte x-only key and `schnorr` is the
 64-byte BIP-340 signature that is already inside the record. So the post-quantum half commits to
-the classical half and to the key that made it. The reverse does not happen yet: nothing in the
-signed span names `pq_pk`, so a sidecar replaced whole — new key, new signature, same record —
-still verifies, which is a downgrade rather than a forgery. `qns/ROADMAP.md` phase 0 carries the
-fix. Both lengths are checked before encoding, so the prefixes are what makes the encoding
-self-describing rather than what makes it unambiguous — the fixed widths do that.
+the classical half and to the key that made it, and `pq_verify` now works the other way too: it
+reads the 32 bytes at the offset it is given, inside the same `message`, and refuses with
+`Error::PqBindMismatch` unless they are `pq_bind` for the key supplied. A sidecar replaced whole —
+new key, new signature, same record — is refused by that comparison, which is the downgrade that
+was measured on `station-a.bin` before the check existed.
+
+What is still missing is the field, not the check. No QNS record format carries `pq_bind` yet, so
+there is no offset for a real record to point at: `specs/qns/record.v1.json` gains it under
+`qns/ROADMAP.md` phase 0 item 1, which re-signs every fixture, and until that lands this rule is
+proven against synthetic spans only (`tests/hybrid.rs`) and the helper refuses to verify a record
+that carries nothing. Both lengths are checked before encoding, so the prefixes are what makes the
+encoding self-describing rather than what makes it unambiguous — the fixed widths do that.
 
 The reason is that concatenation is not a hybrid. If the two halves sign the same bytes
 independently, an attacker who has one live signature from a victim gets two chances to pair it
@@ -92,8 +101,9 @@ interface between the two repositories.
 
 ```
 src/lib.rs          the binding rule, HybridSignature, the widths
-src/bin/qnc.rs      the six verbs
-tests/hybrid.rs     12 rows: accept, three swaps, widths, determinism, encoding, naive concat
+src/bin/qnc.rs      the seven verbs
+tests/hybrid.rs     15 rows: accept, four swaps, widths, determinism, encoding, naive concat,
+                    the substituted pair, and what a span without the bound field does
 tools/teeth-sweep.sh   mutation sweep over src/lib.rs
 tools/provenance-check.sh  which crate pins are in force, and what they do not prove
 qns/INTEGRATION.md  how QNS calls this, and what it refuses

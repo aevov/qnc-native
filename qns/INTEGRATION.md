@@ -29,6 +29,19 @@ signature. One line, four outcomes:
 | `HYBRID FAIL pq-refused …` | classical passed, FIPS 204 did not | 1 |
 | `HYBRID FAIL pq-unavailable …` | classical passed, the check could not be run | 1 |
 
+The helper's `verify` verb now requires `--pq-bind-at <offset>`, the position of the record's
+`pq_bind` field inside the span, and there is no default for it. Pointing `QNC_BIN` at a binary from
+this branch therefore changes `verify-pqc` before any schema change lands: the helper exits 2, the
+mapping in `qns-native/src/pq.rs:245-256` reports `Unavailable`, and the wire prints
+`HYBRID FAIL pq-unavailable` at rc 1. That is the fail-closed direction — a record is never
+promoted by a helper it could not interrogate — and it is the reason the crate half and the record
+half are one change and not two releases.
+
+Two companion edits belong to `qns-native` when it takes this binary. It must pass the offset from
+the generated field table rather than a literal, and it must capture the helper's stderr: a usage
+refusal is written there, and `pq.rs` builds its `Unavailable` reason out of stdout, so today the
+line would print an empty explanation beside a real one.
+
 The last row is the one to read carefully. `Unavailable` is a refusal with the same exit status as
 a failed verification, and it is named separately so nobody turns it into a pass later. It exists
 because `aevq/aevqcrypto/src/aevqcrypto_stubs.c:99-108` returns success when it cannot check, and a

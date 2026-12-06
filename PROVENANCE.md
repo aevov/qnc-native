@@ -19,6 +19,7 @@ All timestamps are UTC. Author dates are used for git reads, and each row says w
 | 2026-12-01T17:16:22Z | `d504bb6` | `olokun` computes real ML-KEM, ML-DSA and AES-GCM instead of padded digests: 13 ML-DSA references in `olokun/src/lib.rs`, where the pinned commit had zero. | `cr8OS-2.0`, `orisha/olokun/src/lib.rs` |
 | 2026-12-06 | this repository | The binding rule lands: ML-DSA-65 over the record span plus the publisher key plus the BIP-340 signature, with 12 rows and a 4-mutant teeth sweep. | `src/lib.rs`, `tests/hybrid.rs`, `tools/teeth-sweep.sh` |
 | 2026-12-06 | `cr8OS-complete-quantum` | QNS gets the second gate: `qns-native/src/pq.rs`, `verify_hybrid()` and the `qns-wire verify-pqc` verb, plus a 5-mutant sweep of its own. | `qns/INTEGRATION.md` |
+| 2026-12-06T22:51Z | this repository, branch `phase0-pq-bind` | The reverse binding lands as a check: `pq_verify` reads a 32-byte `pq_bind` out of the span at a caller-supplied offset and refuses unless it is `SHA-256("CR8QNC/bind" \|\| pq_pk)`. 15 rows, 5 mutants, and `sha2 0.10.9` added as the one SHA-256 the scheme needs. No record format carries the field yet, so this is on a branch and not on `main`. | `src/lib.rs`, `tests/hybrid.rs`, `tools/teeth-sweep.sh`, `build/teeth/results.tsv` |
 
 ## What this supports
 

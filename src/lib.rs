@@ -25,16 +25,25 @@
 //! pq_sig     = ML-DSA-65-Sign(sk_pq, bind)   -- the ML-DSA side commits to pk_bip and schnorr
 //! ```
 //!
-//! The reverse direction is a design line, not a feature. `bind_message` is the only place
-//! `BIND_TAG` is used, so nothing commits the classical half to `pq_pk`, and a verifier is
-//! told which post-quantum key to use by the same sidecar it is asked to accept. Measured
-//! against `station-a.bin`: a sidecar whose `PQ_PK` and `PQ_SIG` both belong to a different
-//! seed verifies -- `HYBRID OK`, same record digest, exit 0. That is a downgrade available
-//! to whoever can write the sidecar, not a forgery, and it means the post-quantum guarantee
-//! holds only when `pq_pk` is trusted by some route outside this crate. Closing it needs
-//! `SHA-256("CR8QNC/bind" || pq_pk)` carried inside the signed span, which is a record
-//! format change and re-signs every fixture, so it is `qns/ROADMAP.md` work and not
-//! something this commit can do quietly.
+//! The reverse direction is now a check, not only a design line. `pq_verify` recomputes
+//! `SHA-256("CR8QNC/bind" || pq_pk)` and compares it against the 32 bytes the caller points
+//! at inside `message`, which is the classically signed span: a sidecar whose `PQ_PK` and
+//! `PQ_SIG` both belong to another seed is refused with `Error::PqBindMismatch`, because the
+//! span still names the key the record was signed for. Measured before this check existed,
+//! that same substitution printed `HYBRID OK` at exit 0 with the record digest unchanged --
+//! a downgrade available to whoever can write the sidecar, not a forgery.
+//!
+//! Two things have to be true for that refusal to mean the record is bound, and only the
+//! first is this crate's job. The caller must pass an offset taken from the record's own
+//! field table, not from anything the sidecar says, and it must have verified the BIP-340
+//! half over those same span bytes first -- `qns_native::verify::verify_hybrid_with` does.
+//! The second is outside this repository: `specs/qns/record.v1.json` has no such field yet,
+//! so a real QNS record carries nothing for `pq_bind_at` to point at. Until that field lands
+//! (`qns/ROADMAP.md` phase 0 item 1, which re-signs every fixture) the guarantee this crate
+//! can check is proven against synthetic spans only, and the published claim stays as
+//! `qns/ROADMAP.md` words it: the halves are bound so that neither can be re-paired with
+//! another record's bytes, and the post-quantum key is trusted by whatever names it outside
+//! the record.
 //!
 //! Verification refuses unless both halves check against the same message: `pq_verify` here
 //! returns `Err` for any failure including a wrong-length key, and the composite check lives
@@ -54,15 +63,20 @@ use ml_dsa::{
     EncodedSignature, EncodedSigningKey, EncodedVerifyingKey, MlDsa65, Seed,
     Signature as MlSignature, SigningKey, VerifyingKey,
 };
+use sha2::{Digest, Sha256};
 use std::convert::TryFrom;
 
-/// The domain-separation label for the binding direction that exists, and for the reverse
-/// one if a record format ever carries it. Changing it invalidates every signature ever
-/// produced, so it is part of the record format, not an implementation detail.
+/// The domain-separation label for both binding directions: it prefixes the bytes the
+/// ML-DSA half signs, and it prefixes `pq_pk` inside the digest the classical span carries.
+/// Changing it invalidates every signature ever produced, so it is part of the record format,
+/// not an implementation detail.
 pub const BIND_TAG: &[u8] = b"CR8QNC/bind";
 
-/// Names the exact construction so a verifier can refuse a record whose halves were made
-/// by different rules rather than silently accepting the wrong one.
+/// Names the exact construction so a verifier can refuse a record whose halves were made by
+/// different rules rather than silently accepting the wrong one. It stays `v1` while no record
+/// format carries `pq_bind`: the check below only becomes reachable once one does, and the
+/// change that adds that field to `specs/qns/record.v1.json` bumps this label in the same
+/// commit, so a reader can tell the two rules apart from the bytes alone.
 pub const ALG_ID: &str = "QNC-HYB-MLDSA65-SCHNORR64-v1";
 
 /// BIP-340's signature width: r_x (32) then s (32). It is fixed, and it is the same number
@@ -74,6 +88,11 @@ pub const BIP340_PUBKEY_LEN: usize = 32;
 
 /// The ML-DSA-65 secret seed width. The crate's `Seed` is a 32-byte array.
 pub const PQ_SEED_LEN: usize = 32;
+
+/// `SHA-256("CR8QNC/bind" || pq_pk)`, the width a record has to carry inside its signed span
+/// for `pq_verify` to name the post-quantum key it will accept. It is a digest width, so it
+/// does not depend on which ML-DSA parameter set is in use.
+pub const PQ_BIND_LEN: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -88,6 +107,13 @@ pub enum Error {
     /// The FIPS 204 half did not verify, which covers a tampered message, a tampered
     /// Schnorr half, a tampered public key and a signature made under another key.
     PostQuantumHalfRejected,
+    /// The span names a different post-quantum key than the one it was verified against.
+    /// Reported when `SHA-256("CR8QNC/bind" || pq_pk)` and the `pq_bind` bytes at the offset
+    /// the caller supplied disagree, which is a whole-sidecar substitution: the key and its
+    /// signature can be perfectly consistent with each other and still not be the pair the
+    /// record authorized. Distinct from `PostQuantumHalfRejected` because the repair is
+    /// different -- here the record was never signed for this key at all.
+    PqBindMismatch,
     /// A hybrid envelope did not carry both halves.
     MalformedEnvelope,
 }
@@ -101,6 +127,10 @@ impl core::fmt::Display for Error {
             Error::Undecodable(what) => write!(f, "{what} is not a valid FIPS 204 encoding"),
             Error::ClassicalHalfRejected => write!(f, "the BIP-340 half does not verify"),
             Error::PostQuantumHalfRejected => write!(f, "the ML-DSA-65 half does not verify"),
+            Error::PqBindMismatch => write!(
+                f,
+                "the span's pq_bind bytes are not SHA-256(BIND_TAG || pq_pk) for the key supplied"
+            ),
             Error::MalformedEnvelope => write!(f, "hybrid envelope is missing a half"),
         }
     }
@@ -110,7 +140,7 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = core::result::Result<T, Error>;
 
-/// A post-quantus keypair for the hybrid scheme: the 32-byte ML-DSA seed and the encoded
+/// A post-quantum keypair for the hybrid scheme: the 32-byte ML-DSA seed and the encoded
 /// verifying key that goes into the record.
 #[derive(Clone)]
 pub struct PqKeyPair {
@@ -161,6 +191,28 @@ pub fn bind_message(
     Ok(out)
 }
 
+/// The value a record carries inside its signed span to name the post-quantum key it was
+/// signed for: `SHA-256("CR8QNC/bind" || pq_pk)`.
+///
+/// This is the reverse of [`bind_message`], and it is what makes a whole-sidecar substitution
+/// visible. The post-quantum signature already commits to the span; putting this digest in the
+/// span means the span commits back to `pq_pk`, so a supplied key that the record never named
+/// fails on the digest even when its signature is genuine. `pq_pk` is the encoded FIPS 204
+/// verifying key as it appears in the sidecar, unhashed and untruncated, because the record
+/// must be checkable by a reader that has only those bytes.
+pub fn pq_bind(pq_pk: &[u8]) -> [u8; PQ_BIND_LEN] {
+    let mut h = Sha256::new();
+    h.update(BIND_TAG);
+    h.update(pq_pk);
+    h.finalize().into()
+}
+
+/// The bound digest for a key held as a seed, which is the form a signer has it in. Splits
+/// no new ground: it is `pq_bind` over `pq_public_key_from_seed`.
+pub fn pq_bind_for_seed(seed: &[u8; PQ_SEED_LEN]) -> [u8; PQ_BIND_LEN] {
+    pq_bind(&pq_public_key_from_seed(seed))
+}
+
 /// Produce the post-quantum half of a hybrid signature over `message`, binding it to the
 /// caller's BIP-340 key and signature.
 ///
@@ -184,16 +236,41 @@ pub fn pq_sign(
 /// Verify the post-quantum half. Returns `Err` for any reason, including a verifying key
 /// that is the wrong length, so the caller never has to distinguish "failed" from "could
 /// not be checked".
+///
+/// `pq_bind_at` is the byte offset of the record's `pq_bind` field inside `message`, which
+/// for a QNS record is the signed span. The offset is a number, not the value: the bytes are
+/// read out of `message` here, so a caller cannot satisfy the check with a digest it computed
+/// beside the record. A QNS verifier takes the offset from the generated field table
+/// (`qns-native/src/layout.rs`) and must have checked the BIP-340 half over these same bytes
+/// first, because that is what makes the span's copy of `pq_bind` authoritative.
+///
+/// Order matters and is deliberate: the key is length-checked, then the pinned digest is
+/// compared, and only then are the signature bytes decoded and FIPS 204 run. A substituted
+/// key therefore costs a SHA-256 and no verification, and never reaches the primitive with
+/// material the record did not authorize.
 pub fn pq_verify(
     pq_pk: &[u8],
     pk_bip: &[u8],
     schnorr: &[u8],
     message: &[u8],
     pq_sig: &[u8],
+    pq_bind_at: usize,
 ) -> Result<()> {
     let bind = bind_message(pk_bip, schnorr, message)?;
     let vk_encoded = EncodedVerifyingKey::<MlDsa65>::try_from(pq_pk)
         .map_err(|_| Error::Undecodable("verifying key"))?;
+    let want = pq_bind_at.saturating_add(PQ_BIND_LEN);
+    let pinned =
+        message
+            .get(pq_bind_at..want)
+            .ok_or(Error::BadLength {
+                field: "message",
+                got: message.len(),
+                want,
+            })?;
+    if pinned != pq_bind(pq_pk).as_slice() {
+        return Err(Error::PqBindMismatch);
+    }
     let vk = VerifyingKey::<MlDsa65>::decode(&vk_encoded);
     let sig_encoded =
         EncodedSignature::<MlDsa65>::try_from(pq_sig).map_err(|_| Error::Undecodable("signature"))?;
@@ -251,13 +328,14 @@ impl HybridSignature {
         })
     }
 
-    pub fn verify(&self, message: &[u8], pk_bip: &[u8]) -> Result<()> {
+    pub fn verify(&self, message: &[u8], pk_bip: &[u8], pq_bind_at: usize) -> Result<()> {
         pq_verify(
             &self.pq_public_key,
             pk_bip,
             &self.schnorr,
             message,
             &self.pq_signature,
+            pq_bind_at,
         )
     }
 }

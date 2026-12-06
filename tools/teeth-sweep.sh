@@ -93,6 +93,14 @@ mutate "M4-halves-checked-separately" \
 " \
   'a_naive_concatenation_is_refused'
 
+# M5: the reverse binding stops being checked, i.e. the span's pq_bind field is read and then
+# ignored. This is the substitution downgrade the notice measured on station-a.bin: the guard
+# made inert accepts another seed's key together with that key's own valid signature, so the
+# row that requires the refusal is the thing this mutant has to kill.
+mutate "M5-span-pin-not-checked" \
+  's|^    if pinned != pq_bind(pq_pk).as_slice() {|    if pinned.len() != PQ_BIND_LEN {|' \
+  'a_wholly_substituted_post_quantum_pair_refuses'
+
 # Control: the restored tree must be green, or the sweep has said nothing about the mutants.
 out=$(cargo test --offline --test hybrid 2>&1)
 rc=$?

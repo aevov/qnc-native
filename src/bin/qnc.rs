@@ -4,17 +4,20 @@
 //! treat a crash as a pass:
 //!
 //!   0  the operation succeeded (for `verify`: the post-quantum signature is valid over the
-//!      binding of exactly the classical key, classical signature and message supplied -- this
-//!      verb does not check the classical signature itself)
+//!      binding of exactly the classical key, classical signature and message supplied, AND
+//!      the 32 bytes at `--pq-bind-at` inside that message are SHA-256("CR8QNC/bind" || pq_pk)
+//!      -- this verb does not check the classical signature itself)
 //!   1  `verify` completed and refused -- the record is not authentic
 //!   2  the command itself was unusable -- bad hex, unreadable file, missing argument
 //!
 //! A refusal to read a key is never reported as rc 1, so "we could not check" cannot be
-//! mistaken for "it did not check out".
+//! mistaken for "it did not check out". `--pq-bind-at` has no default and `verify` exits 2
+//! without it: a silently unbound verification is the downgrade this check was written to
+//! remove, so the flag is mandatory rather than advisory.
 
 use qnc_native::{
-    pq_keygen, pq_sign, pq_verify, pq_widths, HybridSignature, BIP340_PUBKEY_LEN, BIP340_SIG_LEN,
-    PQ_SEED_LEN,
+    pq_bind, pq_keygen, pq_sign, pq_verify, pq_widths, HybridSignature, BIP340_PUBKEY_LEN,
+    BIP340_SIG_LEN, PQ_SEED_LEN,
 };
 use std::io::Read;
 use std::process::exit;
@@ -118,6 +121,10 @@ fn main() {
             println!("ALG {}", qnc_native::ALG_ID);
             println!("SEED {}", hex(&seed));
             println!("PQ_PK {}", hex(&kp.verifying_key));
+            // The 32 bytes the record must carry inside its signed span for this key. Printed
+            // here rather than in `sidecar` because the sidecar is what an attacker can rewrite:
+            // the value that matters is the one the signer copies into the record.
+            println!("PQ_BIND {}", hex(&pq_bind(&kp.verifying_key)));
         }
 
         "sign" => {
@@ -159,7 +166,13 @@ fn main() {
                 &arg(rest, "--message-file")
                     .unwrap_or_else(|| die("verify needs --message-file <path|->")),
             );
-            match pq_verify(&pq_pk, &pk_bip, &schnorr, &msg, &pq_sig) {
+            // Required, with no default: an offset guessed at by a caller that never looked at
+            // the field table would compare the key against 32 bytes of whatever follows it.
+            let pq_bind_at = arg(rest, "--pq-bind-at")
+                .unwrap_or_else(|| die("verify needs --pq-bind-at <offset of pq_bind in the span>"))
+                .parse::<usize>()
+                .unwrap_or_else(|_| die("--pq-bind-at must be a byte offset in decimal"));
+            match pq_verify(&pq_pk, &pk_bip, &schnorr, &msg, &pq_sig, pq_bind_at) {
                 Ok(()) => {
                     println!("QNC VERIFY OK");
                     exit(0);
@@ -247,26 +260,34 @@ fn main() {
             let kp = pq_keygen(&seed);
             let pk_bip = vec![0x11u8; BIP340_PUBKEY_LEN];
             let schnorr = vec![0x22u8; BIP340_SIG_LEN];
-            let msg = b"selftest record";
-            let sig = pq_sign(&kp.seed, &pk_bip, &schnorr, msg).expect("selftest sign");
+            // A span that carries its own bound field, which is the shape a QNS record will
+            // have once the schema does. The digest sits at a stated offset; every check below
+            // names that offset rather than the bytes, so a caller cannot pass the value
+            // beside the span and have it count.
+            let mut msg = b"selftest record".to_vec();
+            let pq_bind_at = msg.len();
+            msg.extend_from_slice(&pq_bind(&kp.verifying_key));
+            let sig = pq_sign(&kp.seed, &pk_bip, &schnorr, &msg).expect("selftest sign");
             check(
                 "honest pair verifies",
-                pq_verify(&kp.verifying_key, &pk_bip, &schnorr, msg, &sig).is_ok(),
+                pq_verify(&kp.verifying_key, &pk_bip, &schnorr, &msg, &sig, pq_bind_at).is_ok(),
             );
 
             let mut flipped = schnorr.clone();
             flipped[0] ^= 1;
             check(
                 "swapped classical half refuses",
-                pq_verify(&kp.verifying_key, &pk_bip, &flipped, msg, &sig).is_err(),
+                pq_verify(&kp.verifying_key, &pk_bip, &flipped, &msg, &sig, pq_bind_at).is_err(),
             );
+            let mut edited = msg.clone();
+            edited[0] ^= 1;
             check(
                 "edited message refuses",
-                pq_verify(&kp.verifying_key, &pk_bip, &schnorr, b"other record", &sig).is_err(),
+                pq_verify(&kp.verifying_key, &pk_bip, &schnorr, &edited, &sig, pq_bind_at).is_err(),
             );
             check(
                 "empty post-quantum signature refuses",
-                pq_verify(&kp.verifying_key, &pk_bip, &schnorr, msg, &[]).is_err(),
+                pq_verify(&kp.verifying_key, &pk_bip, &schnorr, &msg, &[], pq_bind_at).is_err(),
             );
             check(
                 "truncated post-quantum key refuses",
@@ -274,8 +295,31 @@ fn main() {
                     &kp.verifying_key[..kp.verifying_key.len() - 1],
                     &pk_bip,
                     &schnorr,
-                    msg,
+                    &msg,
                     &sig,
+                    pq_bind_at,
+                )
+                .is_err(),
+            );
+            // The case the whole check exists for: another seed's key and that key's own valid
+            // signature, against a span that names this one.
+            let other = pq_keygen(&[0xF8u8; PQ_SEED_LEN]);
+            let other_sig =
+                pq_sign(&other.seed, &pk_bip, &schnorr, &msg).expect("selftest sign");
+            check(
+                "substituted post-quantum pair refuses",
+                pq_verify(&other.verifying_key, &pk_bip, &schnorr, &msg, &other_sig, pq_bind_at)
+                    .is_err(),
+            );
+            check(
+                "span with no bound field refuses",
+                pq_verify(
+                    &kp.verifying_key,
+                    &pk_bip,
+                    &schnorr,
+                    &msg[..pq_bind_at],
+                    &sig,
+                    pq_bind_at,
                 )
                 .is_err(),
             );
@@ -315,7 +359,7 @@ fn main() {
         }
 
         other => die(&format!(
-            "unknown command '{other}'; expected keygen | sign | verify | wrap | unwrap | selftest"
+            "unknown command '{other}'; expected keygen | sign | verify | wrap | unwrap | sidecar | selftest"
         )),
     }
 }
