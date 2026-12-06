@@ -15,9 +15,35 @@ only way that row changes is a gate that grades it.
 | SHAKE256 / SHA3 | `sha3 0.10.8` inside `ml-dsa` | No |
 | The binding rule | `bind_message()` in `src/lib.rs`, length-prefixed concatenation | No, but it is the part that is mine |
 
-Phase 0's contribution is the rule, not the arithmetic: two signature families bound to each other
-so that a hybrid cannot be defeated by swapping one half. That is worth having on a classical
-runtime and it is what QNS now gates on.
+Phase 0's contribution is the rule, not the arithmetic: the post-quantum signature is made over
+bytes that contain the classical key, the classical signature and the message, so a pair assembled
+from two different records no longer verifies. That is what `a_naive_concatenation_is_refused`
+grades.
+
+## Phase 0 gap — the binding runs one way
+
+The rule is not yet symmetric, and the difference matters for a claim about swapping halves.
+`bind_message()` is the only consumer of `BIND_TAG`, so the classical signature says nothing about
+`pq_pk`, and the verifier learns which post-quantum key to use from the sidecar it is being asked
+to accept. Measured on `station-a.bin`: replace `PQ_PK` and `PQ_SIG` together, using a key the
+record never named and a signature that key genuinely made, and `verify-pqc` prints `HYBRID OK`
+with the original record digest at exit 0. Nobody forged anything; the post-quantum guarantee was
+removed and the report still says both halves checked.
+
+Closing it is a record format step, not a crate step, and it is listed ahead of the substrate work
+because it changes what QNS is allowed to claim:
+
+1. Carry `pq_bind = SHA-256("CR8QNC/bind" || pq_pk)` in a 32-byte field inside the signed span, so
+   the classical half commits to the post-quantum key. This re-signs every committed fixture and
+   moves `specs/qns/record.v1.json`, so it goes through the schema generator rather than a patch to
+   the codec.
+2. Land the refusal row in the same change: a sidecar whose pair is wholly substituted must come
+   back `PostQuantumRefused`. It fails today, so the row and the field are one commit, not two.
+3. Add the matching mutant to `tools/teeth-sweep.sh` so the new row is shown to have teeth.
+
+Until item 1 lands, write the guarantee as: the halves are bound so that neither can be re-paired
+with another record's bytes, and the post-quantum key is trusted by whatever names it outside the
+record.
 
 ## Phase 1 — an arithmetic substrate in Qassembly
 

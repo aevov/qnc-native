@@ -3,7 +3,9 @@
 //! Exit codes are part of the contract, because a shell caller that reads only stdout will
 //! treat a crash as a pass:
 //!
-//!   0  the operation succeeded (for `verify`: both halves bind, signature valid)
+//!   0  the operation succeeded (for `verify`: the post-quantum signature is valid over the
+//!      binding of exactly the classical key, classical signature and message supplied -- this
+//!      verb does not check the classical signature itself)
 //!   1  `verify` completed and refused -- the record is not authentic
 //!   2  the command itself was unusable -- bad hex, unreadable file, missing argument
 //!

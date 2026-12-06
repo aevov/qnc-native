@@ -5,27 +5,41 @@
 //! A QNS record is signed today by BIP-340 Schnorr over secp256k1, in C, reached from
 //! `qns-native/src/sign.rs` through the archive `tools/qns-sign-build.sh --lib` builds.
 //! That verifier will remain correct for the classical half and it is not reimplemented
-//! here. This crate adds the second half FIPS 204 ML-DSA-65 and the rule that binds the
-//! two so neither can be swapped out from under the other.
+//! here. This crate adds the second half FIPS 204 ML-DSA-65 and the rule that binds it to the
+//! classical half's bytes, so neither can be re-paired with another record's material.
 //!
 //! # Why the binding needs to exist at all
 //!
 //! Concatenating a Schnorr signature and a Dilithium signature over the same message is
 //! not a hybrid. It gives an attacker two independent chances to forge one record: break
 //! BIP-340 with a quantum computer, or find a second preimage in the way the two halves
-//! were assembled, and the record verifies. The binding makes each half commit to the
-//! other's bytes, so a valid pair exists only for one pairing of
-//! (message, BIP-340 key, BIP-340 signature, ML-DSA key):
+//! were assembled, and the record verifies. Binding removes that in the direction the code
+//! implements: the post-quantum signature is made over bytes that contain the classical
+//! key, the classical signature and the message, so a valid pair exists for exactly one
+//! pairing of (message, BIP-340 key, BIP-340 signature) and for one ML-DSA key -- the one
+//! that signed:
 //!
 //! ```text
-//! digest_bip = SHA-256( "CR8QNC/bind" || pk_pq )   -- the BIP-340 side commits to pk_pq
-//! bind       = "CR8QNC/bind" || pk_bip || schnorr || message
-//! pq_sig     = ML-DSA-65-Sign(sk_pq, bind)         -- the ML-DSA side commits to pk_bip and schnorr
+//! bind       = "CR8QNC/bind" || u32_le(len(pk_bip)) || u32_le(len(schnorr))
+//!              || pk_bip || schnorr || message
+//! pq_sig     = ML-DSA-65-Sign(sk_pq, bind)   -- the ML-DSA side commits to pk_bip and schnorr
 //! ```
 //!
-//! Verification refuses unless both halves check against the same message and the same
-//! pair of public keys. `verify_hybrid` returns `Err` on any failure and never on a
-//! missing argument it could have defaulted.
+//! The reverse direction is a design line, not a feature. `bind_message` is the only place
+//! `BIND_TAG` is used, so nothing commits the classical half to `pq_pk`, and a verifier is
+//! told which post-quantum key to use by the same sidecar it is asked to accept. Measured
+//! against `station-a.bin`: a sidecar whose `PQ_PK` and `PQ_SIG` both belong to a different
+//! seed verifies -- `HYBRID OK`, same record digest, exit 0. That is a downgrade available
+//! to whoever can write the sidecar, not a forgery, and it means the post-quantum guarantee
+//! holds only when `pq_pk` is trusted by some route outside this crate. Closing it needs
+//! `SHA-256("CR8QNC/bind" || pq_pk)` carried inside the signed span, which is a record
+//! format change and re-signs every fixture, so it is `qns/ROADMAP.md` work and not
+//! something this commit can do quietly.
+//!
+//! Verification refuses unless both halves check against the same message: `pq_verify` here
+//! returns `Err` for any failure including a wrong-length key, and the composite check lives
+//! in the other repository as `qns-native::verify_hybrid_with`. Neither returns a success it
+//! could not substantiate.
 //!
 //! # Scope, stated honestly
 //!
@@ -42,9 +56,9 @@ use ml_dsa::{
 };
 use std::convert::TryFrom;
 
-/// The domain-separation label for both binding directions. Changing it invalidates every
-/// signature ever produced, so it is part of the record format, not an implementation
-/// detail.
+/// The domain-separation label for the binding direction that exists, and for the reverse
+/// one if a record format ever carries it. Changing it invalidates every signature ever
+/// produced, so it is part of the record format, not an implementation detail.
 pub const BIND_TAG: &[u8] = b"CR8QNC/bind";
 
 /// Names the exact construction so a verifier can refuse a record whose halves were made

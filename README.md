@@ -38,9 +38,11 @@ bind = "CR8QNC/bind" || u32_le(pk_bip.len()) || u32_le(schnorr.len()) || pk_bip 
 
 and ML-DSA-65 signs `bind`. `pk_bip` is the publisher's 32-byte x-only key and `schnorr` is the
 64-byte BIP-340 signature that is already inside the record. So the post-quantum half commits to
-the classical half and to the key that made it. Both lengths are checked before encoding, so the
-prefixes are what makes the encoding self-describing rather than what makes it unambiguous — the
-fixed widths do that.
+the classical half and to the key that made it. The reverse does not happen yet: nothing in the
+signed span names `pq_pk`, so a sidecar replaced whole — new key, new signature, same record —
+still verifies, which is a downgrade rather than a forgery. `qns/ROADMAP.md` phase 0 carries the
+fix. Both lengths are checked before encoding, so the prefixes are what makes the encoding
+self-describing rather than what makes it unambiguous — the fixed widths do that.
 
 The reason is that concatenation is not a hybrid. If the two halves sign the same bytes
 independently, an attacker who has one live signature from a victim gets two chances to pair it
