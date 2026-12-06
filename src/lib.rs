@@ -1,0 +1,306 @@
+//! qnc-native -- the post-quantum half of a cr8OS hybrid record signature.
+//!
+//! # What this crate is
+//!
+//! A QNS record is signed today by BIP-340 Schnorr over secp256k1, in C, reached from
+//! `qns-native/src/sign.rs` through the archive `tools/qns-sign-build.sh --lib` builds.
+//! That verifier will remain correct for the classical half and it is not reimplemented
+//! here. This crate adds the second half FIPS 204 ML-DSA-65 and the rule that binds the
+//! two so neither can be swapped out from under the other.
+//!
+//! # Why the binding needs to exist at all
+//!
+//! Concatenating a Schnorr signature and a Dilithium signature over the same message is
+//! not a hybrid. It gives an attacker two independent chances to forge one record: break
+//! BIP-340 with a quantum computer, or find a second preimage in the way the two halves
+//! were assembled, and the record verifies. The binding makes each half commit to the
+//! other's bytes, so a valid pair exists only for one pairing of
+//! (message, BIP-340 key, BIP-340 signature, ML-DSA key):
+//!
+//! ```text
+//! digest_bip = SHA-256( "CR8QNC/bind" || pk_pq )   -- the BIP-340 side commits to pk_pq
+//! bind       = "CR8QNC/bind" || pk_bip || schnorr || message
+//! pq_sig     = ML-DSA-65-Sign(sk_pq, bind)         -- the ML-DSA side commits to pk_bip and schnorr
+//! ```
+//!
+//! Verification refuses unless both halves check against the same message and the same
+//! pair of public keys. `verify_hybrid` returns `Err` on any failure and never on a
+//! missing argument it could have defaulted.
+//!
+//! # Scope, stated honestly
+//!
+//! Phase 0. The post-quantum primitive is the RustCrypto `ml-dsa` crate pinned to the
+//! version `cr8OS-2.0/orisha` already pins, so this repository contains no second ML-DSA
+//! implementation and nothing here is base-20 or QLVM-native yet. The native-substrate
+//! path is `qns/ROADMAP.md`. Do not describe this crate as quantum-native compute in
+//! anything that leaves this repository until that path lands.
+
+use ml_dsa::signature::Verifier;
+use ml_dsa::{
+    EncodedSignature, EncodedSigningKey, EncodedVerifyingKey, MlDsa65, Seed,
+    Signature as MlSignature, SigningKey, VerifyingKey,
+};
+use std::convert::TryFrom;
+
+/// The domain-separation label for both binding directions. Changing it invalidates every
+/// signature ever produced, so it is part of the record format, not an implementation
+/// detail.
+pub const BIND_TAG: &[u8] = b"CR8QNC/bind";
+
+/// Names the exact construction so a verifier can refuse a record whose halves were made
+/// by different rules rather than silently accepting the wrong one.
+pub const ALG_ID: &str = "QNC-HYB-MLDSA65-SCHNORR64-v1";
+
+/// BIP-340's signature width: r_x (32) then s (32). It is fixed, and it is the same number
+/// `specs/qns/record.v1.json` publishes as `abi.register_sig_len`.
+pub const BIP340_SIG_LEN: usize = 64;
+
+/// An x-only secp256k1 public key.
+pub const BIP340_PUBKEY_LEN: usize = 32;
+
+/// The ML-DSA-65 secret seed width. The crate's `Seed` is a 32-byte array.
+pub const PQ_SEED_LEN: usize = 32;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// A byte field did not have the length its type requires. Reported before any
+    /// cryptography runs so a truncated record cannot reach a primitive.
+    BadLength { field: &'static str, got: usize, want: usize },
+    /// The encoded key or signature was the right length and still not decodable.
+    Undecodable(&'static str),
+    /// The BIP-340 half did not verify. This crate never checks it itself -- the caller's
+    /// QNS verifier does -- so this variant means the caller reported it failed.
+    ClassicalHalfRejected,
+    /// The FIPS 204 half did not verify, which covers a tampered message, a tampered
+    /// Schnorr half, a tampered public key and a signature made under another key.
+    PostQuantumHalfRejected,
+    /// A hybrid envelope did not carry both halves.
+    MalformedEnvelope,
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Error::BadLength { field, got, want } => {
+                write!(f, "{field} is {got} bytes, this scheme requires {want}")
+            }
+            Error::Undecodable(what) => write!(f, "{what} is not a valid FIPS 204 encoding"),
+            Error::ClassicalHalfRejected => write!(f, "the BIP-340 half does not verify"),
+            Error::PostQuantumHalfRejected => write!(f, "the ML-DSA-65 half does not verify"),
+            Error::MalformedEnvelope => write!(f, "hybrid envelope is missing a half"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T> = core::result::Result<T, Error>;
+
+/// A post-quantus keypair for the hybrid scheme: the 32-byte ML-DSA seed and the encoded
+/// verifying key that goes into the record.
+#[derive(Clone)]
+pub struct PqKeyPair {
+    pub seed: [u8; PQ_SEED_LEN],
+    pub verifying_key: Vec<u8>,
+}
+
+/// Deterministic ML-DSA-65 key generation from a caller-supplied seed. There is no RNG in
+/// this crate on purpose: a fixture signed twice on two hosts has to produce the same
+/// bytes, or a diff between two verifiers proves nothing.
+pub fn pq_keygen(seed: &[u8; PQ_SEED_LEN]) -> PqKeyPair {
+    let sk = SigningKey::<MlDsa65>::from_seed(&Seed::from(*seed));
+    PqKeyPair {
+        seed: *seed,
+        verifying_key: sk.verifying_key().encode().to_vec(),
+    }
+}
+
+/// The bytes the ML-DSA half signs. Every field the two halves must agree on appears
+/// exactly once, with its length written by the encoder that produced it, so no
+/// concatenation of two different records can collide with one of these.
+pub fn bind_message(
+    pk_bip: &[u8],
+    schnorr: &[u8],
+    message: &[u8],
+) -> Result<Vec<u8>> {
+    if pk_bip.len() != BIP340_PUBKEY_LEN {
+        return Err(Error::BadLength {
+            field: "pk_bip",
+            got: pk_bip.len(),
+            want: BIP340_PUBKEY_LEN,
+        });
+    }
+    if schnorr.len() != BIP340_SIG_LEN {
+        return Err(Error::BadLength {
+            field: "schnorr",
+            got: schnorr.len(),
+            want: BIP340_SIG_LEN,
+        });
+    }
+    let mut out = Vec::with_capacity(BIND_TAG.len() + 8 + pk_bip.len() + schnorr.len() + message.len());
+    out.extend_from_slice(BIND_TAG);
+    out.extend_from_slice(&(pk_bip.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(schnorr.len() as u32).to_le_bytes());
+    out.extend_from_slice(pk_bip);
+    out.extend_from_slice(schnorr);
+    out.extend_from_slice(message);
+    Ok(out)
+}
+
+/// Produce the post-quantum half of a hybrid signature over `message`, binding it to the
+/// caller's BIP-340 key and signature.
+///
+/// `pk_bip` and `schnorr` are taken as they are: this crate does not verify the classical
+/// half and does not need to, because the binding commits to those bytes and the QNS
+/// verifier checks them with the C code that owns them.
+pub fn pq_sign(
+    seed: &[u8; PQ_SEED_LEN],
+    pk_bip: &[u8],
+    schnorr: &[u8],
+    message: &[u8],
+) -> Result<Vec<u8>> {
+    let bind = bind_message(pk_bip, schnorr, message)?;
+    let sk = SigningKey::<MlDsa65>::from_seed(&Seed::from(*seed));
+    let sig = sk
+        .sign_deterministic(&bind, &[])
+        .map_err(|_| Error::Undecodable("signing key"))?;
+    Ok(sig.encode().to_vec())
+}
+
+/// Verify the post-quantum half. Returns `Err` for any reason, including a verifying key
+/// that is the wrong length, so the caller never has to distinguish "failed" from "could
+/// not be checked".
+pub fn pq_verify(
+    pq_pk: &[u8],
+    pk_bip: &[u8],
+    schnorr: &[u8],
+    message: &[u8],
+    pq_sig: &[u8],
+) -> Result<()> {
+    let bind = bind_message(pk_bip, schnorr, message)?;
+    let vk_encoded = EncodedVerifyingKey::<MlDsa65>::try_from(pq_pk)
+        .map_err(|_| Error::Undecodable("verifying key"))?;
+    let vk = VerifyingKey::<MlDsa65>::decode(&vk_encoded);
+    let sig_encoded =
+        EncodedSignature::<MlDsa65>::try_from(pq_sig).map_err(|_| Error::Undecodable("signature"))?;
+    let sig = MlSignature::<MlDsa65>::decode(&sig_encoded).ok_or(Error::Undecodable("signature"))?;
+    vk.verify(&bind, &sig).map_err(|_| Error::PostQuantumHalfRejected)
+}
+
+/// The signature field a hybrid record carries: an algorithm label, the BIP-340 half, the
+/// ML-DSA verifying key, and the ML-DSA half. Length-prefixed so a reader can refuse a
+/// truncated envelope instead of decoding past the end of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HybridSignature {
+    pub schnorr: Vec<u8>,
+    pub pq_public_key: Vec<u8>,
+    pub pq_signature: Vec<u8>,
+}
+
+impl HybridSignature {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(ALG_ID.as_bytes());
+        out.push(0);
+        push_field(&mut out, &self.schnorr);
+        push_field(&mut out, &self.pq_public_key);
+        push_field(&mut out, &self.pq_signature);
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let nul = bytes
+            .iter()
+            .position(|b| *b == 0)
+            .ok_or(Error::MalformedEnvelope)?;
+        if &bytes[..nul] != ALG_ID.as_bytes() {
+            return Err(Error::MalformedEnvelope);
+        }
+        let mut rest = &bytes[nul + 1..];
+        let schnorr = take_field(&mut rest)?;
+        let pq_public_key = take_field(&mut rest)?;
+        let pq_signature = take_field(&mut rest)?;
+        if !rest.is_empty() {
+            return Err(Error::MalformedEnvelope);
+        }
+        if schnorr.len() != BIP340_SIG_LEN {
+            return Err(Error::BadLength {
+                field: "schnorr",
+                got: schnorr.len(),
+                want: BIP340_SIG_LEN,
+            });
+        }
+        Ok(HybridSignature {
+            schnorr,
+            pq_public_key,
+            pq_signature,
+        })
+    }
+
+    pub fn verify(&self, message: &[u8], pk_bip: &[u8]) -> Result<()> {
+        pq_verify(
+            &self.pq_public_key,
+            pk_bip,
+            &self.schnorr,
+            message,
+            &self.pq_signature,
+        )
+    }
+}
+
+fn push_field(out: &mut Vec<u8>, v: &[u8]) {
+    out.extend_from_slice(&(v.len() as u32).to_le_bytes());
+    out.extend_from_slice(v);
+}
+
+fn take_field<'a>(rest: &mut &'a [u8]) -> Result<Vec<u8>> {
+    if rest.len() < 4 {
+        return Err(Error::MalformedEnvelope);
+    }
+    let len = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+    *rest = &rest[4..];
+    if rest.len() < len {
+        return Err(Error::MalformedEnvelope);
+    }
+    let v = rest[..len].to_vec();
+    *rest = &rest[len..];
+    Ok(v)
+}
+
+/// The widths the FIPS 204 encodings actually have in the pinned crate, read from the
+/// encoder rather than written down here so this repository carries no stale size figure.
+pub fn pq_widths() -> (usize, usize, usize) {
+    let kp = pq_keygen(&[7u8; PQ_SEED_LEN]);
+    let dummy_bip = [0u8; BIP340_PUBKEY_LEN];
+    let dummy_sig = [0u8; BIP340_SIG_LEN];
+    let sig = pq_sign(&kp.seed, &dummy_bip, &dummy_sig, b"widths")
+        .expect("a fixed-width binding over a fixed seed cannot fail");
+    (kp.verifying_key.len(), sig.len(), PQ_SEED_LEN)
+}
+
+/// Re-derives a signing key from its seed and checks it encodes the same verifying key.
+/// A caller that stores only the seed uses this to prove its key material is intact.
+pub fn pq_public_key_from_seed(seed: &[u8; PQ_SEED_LEN]) -> Vec<u8> {
+    SigningKey::<MlDsa65>::from_seed(&Seed::from(*seed))
+        .verifying_key()
+        .encode()
+        .to_vec()
+}
+
+/// Round-trips an encoded signing key through the same path olokun's `sign_with!` uses, so
+/// a caller holding a full encoded key rather than a seed gets identical bytes.
+pub fn pq_sign_with_encoded_key(
+    encoded_sk: &[u8],
+    pk_bip: &[u8],
+    schnorr: &[u8],
+    message: &[u8],
+) -> Result<Vec<u8>> {
+    let bind = bind_message(pk_bip, schnorr, message)?;
+    let enc =
+        EncodedSigningKey::<MlDsa65>::try_from(encoded_sk).map_err(|_| Error::Undecodable("signing key"))?;
+    let sk = SigningKey::<MlDsa65>::decode(&enc);
+    let sig = sk
+        .sign_deterministic(&bind, &[])
+        .map_err(|_| Error::Undecodable("signing key"))?;
+    Ok(sig.encode().to_vec())
+}

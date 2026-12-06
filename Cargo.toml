@@ -1,0 +1,29 @@
+[package]
+name = "qnc-native"
+version = "0.1.0"
+edition = "2021"
+description = "Post-quantum half of the cr8OS hybrid record signature: FIPS 204 ML-DSA-65 bound to a BIP-340 signature"
+publish = false
+
+# ml-dsa is pinned to the same version cr8OS-2.0/orisha pins (orisha/Cargo.toml:61-62
+# since commit 0df961f, and Cargo.lock), so a signature produced here is produced by the
+# same code that olokun's 13 passing tests grade. A second ML-DSA implementation would be
+# a second opinion about what a signature means, which is the defect qns-native/Cargo.toml
+# and specs/qns/record.v1.json both name as the thing to avoid.
+#
+# sha3/digest are pinned because ml-dsa's own range resolves to sha3 0.11.0-rc.3 on this
+# host, and that version does not build against digest 0.11.3. orisha's lock carries the
+# 0.10.8/0.10.7 pair that does; Cargo.lock in this repository is seeded from it, and
+# tools/provenance-check.sh refuses a lock whose ml-dsa or sha3 line drifts from orisha's.
+[dependencies]
+ml-dsa = "=0.1.0-rc.2"
+sha3 = "=0.10.8"
+digest = "=0.10.7"
+
+# No rand_core: the seed is supplied by the caller and key generation is deterministic,
+# which is what makes a fixture byte-comparable across two builds.
+[dev-dependencies]
+
+[[bin]]
+name = "qnc"
+path = "src/bin/qnc.rs"
