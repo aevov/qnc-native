@@ -175,6 +175,7 @@ wrote this table, not from memory; `PROVENANCE.md` prints the commands.
 | 2026-01-17T02:13:36Z | First commit in `aevov/qns-specification` — the `.q` naming layer this crate signs records for, resolving to Content-Identified Pointers | GitHub API |
 | 2026-01-28 | Zenodo record for Quantum Mirror Theory, DOI `10.5281/zenodo.18407686` — the base-20 qudit carrier, H₂₀ = ℂ²⁰, and the cascade P₄₈ → Λ₂₄ → E₈ → D₄ → A₂ → S₁ | Zenodo API |
 | 2026-01-28T22:56:42Z | `aevov/neuroresonance-theory` repository created | GitHub API |
+| 2026-01-29T17:34:30Z | `aevov/qns` first commit `935f035d` publishes `docs/QDP-Framework-v0.1.pdf` — the framework document for the `.q` naming layer whose records this crate signs; 1,020,547 bytes, sha256 `7c2966f1d5e81e79d8ab5bc94dc9d13bf1b4a763355e1cc386090dc2cedbcbaa`, equal to the copy in `cr8OS-complete-quantum`'s `quantum-web-standards` submodule | GitHub API + sha256 |
 | 2026-02-12T05:00:23Z | First commit in `aevov/acl-3.0` | GitHub API |
 | 2026-03-08 | Zenodo record for Resonance Physics, DOI `10.5281/zenodo.18913463` | Zenodo API |
 | 2026-03-26 | Zenodo record for Neuroresonance Theory, DOI `10.5281/zenodo.19228432` | Zenodo API |

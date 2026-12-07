@@ -82,12 +82,27 @@ for z in 18407686 18913463 19228432; do
   curl -s "https://zenodo.org/api/records/$z" \
     | jq -r '(.metadata.publication_date + " " + .metadata.title) | .[0:44]'
 done
+
+# 11 — the QDP framework document aevov/qns publishes, and the local copies that must match it
+gh api repos/aevov/qns/commits/935f035d --jq '.commit.committer.date'    # 2026-01-29T17:34:30Z
+gh api repos/aevov/qns/contents/docs/QDP-Framework-v0.1.pdf --jq .size   # 1020547
+p=$(mktemp --suffix=.pdf); q=$(mktemp --suffix=.md)
+curl -sS -o "$p" https://raw.githubusercontent.com/aevov/qns/main/docs/QDP-Framework-v0.1.pdf
+sha256sum "$p" "$Q/quantum-web-standards/qdp-framework/QDP-Framework-v0.1.pdf" \
+  | awk '{print $1}' | LC_ALL=C sort -u | wc -l                          # 1: one digest, two copies
+gh api repos/aevov/qns/contents/specs/QDP-SPECIFICATION.md --jq .content | base64 -d > "$q"
+diff -q "$q" "$Q/quantum-web-standards/qdp-framework/SPECIFICATION.md" && echo identical
+# The proposal is a subset, not an identity: the local file is the published text plus one section.
+gh api repos/aevov/qns/contents/specs/QDP-PROPOSAL.md --jq .content | base64 -d > "$q"
+diff "$q" "$Q/docs/proposals/qdp-quantum-domain-protocol.md" \
+  | awk '/^>/{a++} /^</{d++} END{print "local-only", a+0, " published-only", d+0}'
+rm -f "$p" "$q"
 ```
 
 `sh tools/provenance-check.sh` runs rows 1 and 6 against whatever the working tree holds now, so
 this table cannot quietly stop being true. Rows 7 to 9 are graded by `cargo test --offline` and the
-two sweeps instead of by a command here. The last block is not in the script at all: it reads four
-repositories and three Zenodo records over the network, and a gate whose pass depends on a network
+two sweeps instead of by a command here. The last block is not in the script at all: it reads the public
+APIs that rows 4, 5, 10 and 11 quote, over the network, and a gate whose pass depends on a network
 read is a gate that goes red on a plane. Run it by hand before publishing anything that quotes those
 dates.
 
