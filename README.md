@@ -15,17 +15,19 @@ through one binary and one text format; see [`qns/INTEGRATION.md`](qns/INTEGRATI
 | --- | --- |
 | The binding rule works | `cargo test --offline` — 15 rows, all passing |
 | Each rule is checked, not assumed | `sh tools/teeth-sweep.sh` — 5 mutants, each detected by the row that tests it, restored tree passing |
-| A span can name the post-quantum key it accepts | row `a_wholly_substituted_post_quantum_pair_refuses`, detected by mutant `M5-span-pin-not-checked`; in a real record the field is `specs/qns/record.v2.json` in the cr8OS checkout, graded by row `a_sidecar_replaced_whole_refuses` in `qns-native/tests/hybrid.rs` |
+| A span can name the post-quantum key it accepts | row `a_wholly_substituted_post_quantum_pair_refuses`, detected by mutant `M5-span-pin-not-checked`; the record format that carries the field is `specs/qns/record.v2.json` in the cr8OS checkout (commit `2b6ee416`), graded there by row `a_sidecar_replaced_whole_refuses` |
+| The composite check runs on record bytes | in the cr8OS checkout: `sh tools/qns-pq-run.sh` prints `HYBRID OK span=67` on a v2 record built from the committed station-a payload and exit 1 on five refusal rows, and `sh tools/qns-pq-teeth.sh` reports seven mutants, each killing its own rows, with a green restored control at 35 rows |
+| A record published today carries that field | No. No producer writes v2 yet; see the paragraph under [The rule](#the-rule) |
 | The widths are what the code says | `qnc selftest` prints `WIDTHS seed=32 pq_pk=1952 pq_sig=3309 schnorr=64 pk_bip=32` |
 | Anthropic's November lattice result changes what is shipped here | No. Their own `lattices/README.md:40` says so; see [the dated record](#the-dated-record-around-this-work) below |
 | It is quantum-native compute | No. Not yet. |
 
-The sixth row is the one to read before quoting this repository. This crate computes with the
-RustCrypto `ml-dsa` crate on a classical control flow. The base-20 qudit formulation — the lattice
-operation expressed as H₂₀ kinetics rather than as matrix arithmetic over a classical field — is the
-target and it is not implemented here. Nothing in this repository should be described as
-quantum-native compute until that path is implemented and a test grades it. See
-[`qns/ROADMAP.md`](qns/ROADMAP.md).
+The row that answers "No. Not yet." to quantum-native compute is the one to read before quoting
+this repository. This crate computes with the RustCrypto `ml-dsa` crate on a classical control
+flow. The base-20 qudit formulation — the lattice operation expressed as H₂₀ kinetics rather than
+as matrix arithmetic over a classical field — is the target and it is not implemented here.
+Nothing in this repository should be described as quantum-native compute until that path is
+implemented and a test grades it. See [`qns/ROADMAP.md`](qns/ROADMAP.md).
 
 What is already cr8OS's own code lives elsewhere and is not duplicated here: the BIP-340 side is
 `user/cr8pkg.c` and its kernel counterpart, and this crate binds to those bytes rather than
@@ -65,16 +67,24 @@ are `pq_bind` for the key supplied. A sidecar replaced whole — new key, new si
 is refused by that comparison. That substitution was measured on `station-a.bin` before the check
 existed, and it verified.
 
-The record field exists now. `specs/qns/record.v2.json` in the cr8OS checkout is v1 plus one
-32-byte `pq_bind` header field at offset 17, which is inside the span the BIP-340 signature
-covers, and `qns-native/tests/hybrid.rs` refuses a substituted sidecar against those bytes in row
-`a_sidecar_replaced_whole_refuses`. A `qns_record_v1` record carries no such field, so the hybrid
-check reports that the layout cannot be bound instead of comparing nothing. The v1 fixtures were
-not re-signed: v1 stays a valid format for the classical half, and the version byte is what tells
-a reader which rules its bytes follow.
+The record field exists now, in the other repository. `specs/qns/record.v2.json` (cr8OS commit
+`2b6ee416`) is v1 plus one 32-byte `pq_bind` header field at offset 17, which is inside the span the
+BIP-340 signature covers, and `qns-native/tests/hybrid.rs` refuses a substituted sidecar against
+those bytes in row `a_sidecar_replaced_whole_refuses`. A `qns_record_v1` record carries no such
+field, so the hybrid check reports that the layout cannot be bound instead of comparing nothing. The
+v1 fixtures were not re-signed: v1 stays a valid format for the classical half, and the version byte
+is what tells a reader which rules its bytes follow.
 
 Both length prefixes are checked before anything is encoded. The fixed key and signature widths,
 not the prefixes, are what make the message unambiguous.
+
+What has not changed is who writes records. No QNS producer emits a v2 record yet. In the cr8OS
+checkout, `record_layout()` in `tools/qns-sign.c` returns the v1 table, `cr8-client-rs` signs and
+verifies `QNS_RECORD_V1`, and `verify_hybrid` has no caller outside `qns-native`'s own binary and
+tests. The sentence to use about a deployed record is therefore still the weaker one: the halves are
+bound so that neither can be re-paired with another record's bytes, and the post-quantum key is
+trusted by whatever names it outside the record. That changes when a publisher writes a v2 record;
+the format and the check are in place now.
 
 The reason binding matters at all is that concatenation is not a hybrid. If the two halves sign the
 same bytes independently, an attacker holding one live signature from a victim gets two chances to
@@ -130,17 +140,18 @@ between the two repositories.
 ## Layout
 
 ```
-src/lib.rs          the binding rule, HybridSignature, the widths
-src/bin/qnc.rs      the seven verbs
-tests/hybrid.rs     15 rows: the honest pair, an edited message, three half-swaps, the wholly
-                    substituted pair, a span that does not carry the field, what the field pins,
-                    widths, determinism, the two key paths, the envelope, naive concatenation,
-                    a zero seed
-tools/teeth-sweep.sh        mutation sweep over src/lib.rs
-tools/provenance-check.sh   which crate pins are in force, and what they do not prove
-qns/INTEGRATION.md  how QNS calls this, and what it refuses
-qns/ROADMAP.md      phase 0's remaining work, and the base-20 / QLVM path after it
-PROVENANCE.md       dated record of where the post-quantum work in this corpus came from
+src/lib.rs                the binding rule, HybridSignature, the widths
+src/bin/qnc.rs            the seven verbs
+tests/hybrid.rs           15 rows: the honest pair, an edited message, three half-swaps, the
+                          wholly substituted pair, a span that does not carry the field, what
+                          the field pins, widths, determinism, the two key paths, the envelope,
+                          naive concatenation, a zero seed
+tools/teeth-sweep.sh      mutation sweep over src/lib.rs
+tools/provenance-check.sh which crate pins are in force, and what they do not prove
+qns/INTEGRATION.md        how QNS calls this, and what it refuses
+qns/ROADMAP.md            phase 0's record, what is still open in it, and the base-20 / QLVM
+                          path after it
+PROVENANCE.md             dated record of where the post-quantum work in this corpus came from
 ```
 
 ## Not included
