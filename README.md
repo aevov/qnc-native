@@ -1,33 +1,52 @@
 # qnc-native
 
-Hybrid post-quantum signatures for the cr8OS naming layer: a BIP-340 Schnorr signature over
-secp256k1 and a FIPS 204 ML-DSA-65 signature, bound to each other so that swapping either half
-for another record's half is refused.
+The post-quantum half of a cr8OS record signature: a FIPS 204 ML-DSA-65 signature bound to the
+BIP-340 Schnorr signature the record already carries, so the two halves cannot be pulled apart and
+re-paired with another record's material.
 
-This repository is separate from `cr8OS-complete-quantum`. It holds the post-quantum half only.
-QNS — the `.q` naming and resolution layer — stays where it is and calls in through one binary and
-one text format; see [`qns/INTEGRATION.md`](qns/INTEGRATION.md).
+This is the repository where cr8OS's signature code is being rebuilt in the open, one primitive at
+a time, with a gate behind each claim. It is separate from `cr8OS-complete-quantum` and holds only
+the post-quantum half. QNS — the `.q` naming and resolution layer — stays where it is and calls in
+through one binary and one text format; see [`qns/INTEGRATION.md`](qns/INTEGRATION.md).
 
 ## Status, stated honestly
 
 | Claim | Evidence |
 | --- | --- |
-| The binding rule works | `cargo test` — 15 rows, green |
+| The binding rule works | `cargo test --offline` — 15 rows, green |
 | Each rule can fail | `sh tools/teeth-sweep.sh` — 5 mutants, each kills its own row, control green |
-| The span can name the post-quantum key | row `a_wholly_substituted_post_quantum_pair_refuses`, killed by mutant `M5-span-pin-not-checked`; the record field itself is `qns/ROADMAP.md` phase 0 item 1 |
+| A span can name the post-quantum key it accepts | row `a_wholly_substituted_post_quantum_pair_refuses`, killed by mutant `M5-span-pin-not-checked`; the record field itself is `qns/ROADMAP.md` phase 0 item 1 and is **not** in any shipped record format yet |
 | The widths are what the code says | `qnc selftest` prints `WIDTHS seed=32 pq_pk=1952 pq_sig=3309 schnorr=64 pk_bip=32` |
+| Anthropic's November lattice result changes what is shipped here | **No.** Their own `lattices/README.md:40` says so; see [the record](#the-dated-record-around-this-work) below |
 | It is quantum-native compute | **No.** Not yet. |
 
-The last row is the one that matters for anything published. This crate computes with the
-RustCrypto `ml-dsa` crate on a classical control flow. The base-20 qudit formulation — the
-lattice operation expressed as H₂₀ kinetics rather than as matrix arithmetic over a classical
-field — is the target and it is not implemented here. Nothing in this repository should be
-described as quantum-native compute until that path lands and a gate grades it. See
-[`qns/ROADMAP.md`](qns/ROADMAP.md).
+The last row matters more than the other five. This crate computes with the RustCrypto `ml-dsa`
+crate on a classical control flow. The base-20 qudit formulation — the lattice operation expressed
+as H₂₀ kinetics rather than as matrix arithmetic over a classical field — is the target and it is
+not implemented here. Nothing in this repository should be described as quantum-native compute
+until that path lands and a gate grades it. See [`qns/ROADMAP.md`](qns/ROADMAP.md).
 
 What *is* native to cr8OS already lives elsewhere and is not duplicated here: the BIP-340 side is
 `user/cr8pkg.c` and its kernel counterpart, and this crate binds to those bytes rather than
 reimplementing the curve.
+
+## Which exposure this addresses
+
+Two different things are being discussed as if they were one.
+
+* **Lattice assumptions are being reassessed.** That is an asymptotic result about the hardness of
+  module-lattice problems, and it bears on confidence in ML-KEM and ML-DSA. It is not a break, no
+  shipped standard fell in November, and it does not make a signature that is currently valid
+  invalid.
+* **secp256k1, RSA and ECDH fall to a fault-tolerant Shor machine.** No lattice result accelerates
+  that, and it does not need one: it is a matter of building the machine. Its effect is on stored
+  traffic that becomes readable later, and on every identity signed on those curves today —
+  including ours. Our mesh identity, our `.q` records and our package signatures are BIP-340 over
+  secp256k1 right now.
+
+The second is the exposure worth scheduling against, and it is the reason this repository exists.
+The binding rule below is what a schedule looks like in code: a record that carries a post-quantum
+proof stops depending on one assumption, and the classical half stays exactly where it is.
 
 ## The rule
 
@@ -38,28 +57,28 @@ bind    = "CR8QNC/bind" || u32_le(pk_bip.len()) || u32_le(schnorr.len()) || pk_b
 pq_bind = SHA-256("CR8QNC/bind" || pq_pk)   -- carried inside `message`, which is the signed span
 ```
 
-and ML-DSA-65 signs `bind`. `pk_bip` is the publisher's 32-byte x-only key and `schnorr` is the
-64-byte BIP-340 signature that is already inside the record. So the post-quantum half commits to
-the classical half and to the key that made it, and `pq_verify` now works the other way too: it
-reads the 32 bytes at the offset it is given, inside the same `message`, and refuses with
-`Error::PqBindMismatch` unless they are `pq_bind` for the key supplied. A sidecar replaced whole —
-new key, new signature, same record — is refused by that comparison, which is the downgrade that
-was measured on `station-a.bin` before the check existed.
+ML-DSA-65 signs `bind`. `pk_bip` is the publisher's 32-byte x-only key and `schnorr` is the 64-byte
+BIP-340 signature already inside the record, so the post-quantum half commits to the classical half
+and to the key that made it. `pq_verify` works the other way as well: it reads the 32 bytes at the
+offset it is given, inside the same `message`, and refuses with `Error::PqBindMismatch` unless they
+are `pq_bind` for the key supplied. A sidecar replaced whole — new key, new signature, same record —
+is refused by that comparison. That substitution was measured on `station-a.bin` before the check
+existed, and it verified.
 
-What is still missing is the field, not the check. No QNS record format carries `pq_bind` yet, so
-there is no offset for a real record to point at: `specs/qns/record.v1.json` gains it under
-`qns/ROADMAP.md` phase 0 item 1, which re-signs every fixture, and until that lands this rule is
-proven against synthetic spans only (`tests/hybrid.rs`) and the helper refuses to verify a record
-that carries nothing. Both lengths are checked before encoding, so the prefixes are what makes the
-encoding self-describing rather than what makes it unambiguous — the fixed widths do that.
+The field is the remaining half of the work, not the check. No QNS record format carries `pq_bind`
+yet, so there is no offset a real record can point at: `specs/qns/record.v1.json` gains it under
+`qns/ROADMAP.md` phase 0 item 1, which re-signs every committed fixture. Until that lands this rule
+is proven against synthetic spans (`tests/hybrid.rs`) and the helper refuses to verify a record that
+carries nothing. Both lengths are checked before encoding, so the prefixes make the encoding
+self-describing rather than unambiguous — the fixed widths do that.
 
-The reason is that concatenation is not a hybrid. If the two halves sign the same bytes
-independently, an attacker who has one live signature from a victim gets two chances to pair it
-with something: a classical signature from record A travels with a post-quantum signature from
-record B, and a verifier that checks each half against `message` accepts. Binding removes that,
-because the post-quantum signature is now over bytes that include the classical signature itself.
-The row `a_naive_concatenation_is_refused` is the mutant that proves the difference, and mutant
-`M4-halves-checked-separately` in the teeth sweep is the proof that the row has teeth.
+The reason binding matters at all is that concatenation is not a hybrid. If the two halves sign the
+same bytes independently, an attacker holding one live signature from a victim gets two chances to
+pair it with something: a classical signature from record A travels with a post-quantum signature
+from record B, and a verifier that checks each half against `message` accepts. Binding removes that
+because the post-quantum signature is over bytes that include the classical signature. The row
+`a_naive_concatenation_is_refused` proves the difference and mutant
+`M4-halves-checked-separately` proves the row has teeth.
 
 ## Build
 
@@ -74,48 +93,123 @@ build:
 cargo build --offline        # fine
 cargo build                  # resolve failure, see PROVENANCE.md
 sh tools/provenance-check.sh # says which pins are in force and why
+sh tools/teeth-sweep.sh      # proves the binding rule is load-bearing, not decorative
 ```
 
 ## Use
 
 ```sh
-qnc keygen  --seed <hex32>                     # PQ_PK, no secret printed
+qnc keygen  --seed <hex32>                    # PQ_PK and PQ_BIND; no secret printed
 qnc sign    --seed-file k --pk-bip <hex> --schnorr <hex> --message-file m
-qnc verify  --pq-pk <hex> --pk-bip <hex> --schnorr <hex> --pq <hex> --message-file m
+qnc verify  --pq-pk <hex> --pk-bip <hex> --schnorr <hex> --pq <hex> --message-file m --pq-bind-at <n>
 qnc sidecar --seed-file k --pk-bip <hex> --schnorr <hex> --message-file m
+qnc wrap    --seed-file k --pk-bip <hex> --schnorr <hex> --message-file m
+qnc unwrap  --envelope-file e
 qnc selftest
 ```
 
 Exit codes: `0` succeeded, `1` a verification refused, `2` the command was unusable. `1` is a
 result, not an error; `2` means nothing was checked.
 
-Secret keys are taken from a file (`--seed-file`) and never from an argument, because arguments
-are readable in another user's process list. The message is taken from a path or `-` for stdin on
-the same grounds: a record body is longer than a comfortable argument and does not belong in
-`ps`.
+`--pq-bind-at` is required by `verify` and has no default. It is the byte offset of the record's
+`pq_bind` field inside the span, taken from the generated field table, and a guessed default would
+compare a key against whatever 32 bytes happen to follow it. `qnc verify` refuses to run without it
+rather than quietly performing the weaker check.
 
-`qnc sidecar` prints the four lines `qns-native/src/pq.rs` reads. That format is the whole
-interface between the two repositories.
+Secret keys are taken from a file (`--seed-file`) and never from an argument, because arguments are
+readable in another user's process list. The message is taken from a path or `-` for stdin on the
+same grounds: a record body is longer than a comfortable argument and does not belong in `ps`.
+
+`qnc sidecar` prints the four lines `qns-native/src/pq.rs` reads. That format is the whole interface
+between the two repositories.
 
 ## Layout
 
 ```
 src/lib.rs          the binding rule, HybridSignature, the widths
 src/bin/qnc.rs      the seven verbs
-tests/hybrid.rs     15 rows: accept, four swaps, widths, determinism, encoding, naive concat,
-                    the substituted pair, and what a span without the bound field does
-tools/teeth-sweep.sh   mutation sweep over src/lib.rs
-tools/provenance-check.sh  which crate pins are in force, and what they do not prove
+tests/hybrid.rs     15 rows: the honest pair, an edited message, three half-swaps, the wholly
+                    substituted pair, a span that does not carry the field, what the field pins,
+                    widths, determinism, the two key paths, the envelope, naive concatenation,
+                    a zero seed
+tools/teeth-sweep.sh        mutation sweep over src/lib.rs
+tools/provenance-check.sh   which crate pins are in force, and what they do not prove
 qns/INTEGRATION.md  how QNS calls this, and what it refuses
-qns/ROADMAP.md      the base-20 / QLVM path, and what is missing before any claim changes
+qns/ROADMAP.md      phase 0's remaining work, and the base-20 / QLVM path after it
 PROVENANCE.md       dated record of where the post-quantum work in this corpus came from
 ```
 
 ## What is deliberately not here
 
-* No ML-KEM. QNS records need authentication, not encapsulation, and a second primitive would be
-  a second surface to bind. ML-KEM stays in `cr8OS-2.0/orisha/olokun`, which is where it was
-  already implemented and tested.
-* No key hierarchy, no certificate format, no revocation. Those are naming-layer questions.
-* No quantum-native arithmetic yet. Stated above, and repeated in every document that could be
-  quoted.
+* No ML-KEM. QNS records need authentication, not encapsulation, and a second primitive would be a
+  second surface to bind. ML-KEM stays in `cr8OS-2.0/orisha/olokun`, where it is already implemented
+  and tested.
+* No key hierarchy, no certificate format, no revocation. Those are naming-layer questions, and a
+  repository that answers them here would be a second place to be wrong.
+* No quantum-native arithmetic yet. Stated above, and repeated in every document in this repository
+  that could be quoted.
+
+## The dated record around this work
+
+These are the dates the corpus publishes, each taken from a public API rather than from a memory of
+them, and they are the reason the paragraph below is addressed as a peer rather than as a rebuttal.
+
+| Date (UTC) | What happened | Source |
+|---|---|---|
+| 2025-07-28T18:50:19Z | First commit in `aevov/Aevov-NeuroSymbolic-NeuroResonance-root` | GitHub API |
+| 2026-01-17T02:13:36Z | First commit in `aevov/qns-specification` — `.q` naming, content-addressed Empress seed attestation | GitHub API |
+| 2026-01-28 | Zenodo record for Quantum Mirror Theory, DOI `10.5281/zenodo.18407686` — the base-20 qudit carrier, H₂₀ = ℂ²⁰, and the cascade P₄₈ → Λ₂₄ → E₈ → D₄ → A₂ → S₁ | Zenodo API |
+| 2026-01-28T22:56:42Z | `aevov/neuroresonance-theory` repository created | GitHub API |
+| 2026-02-12T05:00:23Z | First commit in `aevov/acl-3.0` | GitHub API |
+| 2026-03-08 | Zenodo record for Resonance Physics, DOI `10.5281/zenodo.18913463` | Zenodo API |
+| 2026-03-26 | Zenodo record for Neuroresonance Theory, DOI `10.5281/zenodo.19228432` | Zenodo API |
+| 2026-09-14T03:18:49Z | Neuronance repository created, in response to Anthropic's own User Wellbeing Evaluation call | GitHub API |
+| 2026-11-30T22:47:30Z | `anthropics/formal-math` PR #66 merged: "Add lattices: four papers and their Lean formalization", 1 commit, 4,354 files, 896,777 added lines | GitHub API |
+
+Two sentences from their own tree, quoted because they settle more than any sentence of mine could:
+
+> The results are asymptotic, and the algorithms are not practical for the parameter sets of ML-KEM
+> and ML-DSA. — `anthropics/formal-math`, `lattices/README.md:40`
+
+We take them at their word. Machine-checked work of that size is a genuine result, and the coverage
+that described it as breaking a post-quantum standard was wrong about what it was reading.
+
+## What we do not claim
+
+* Not that a binary curve becomes post-quantum by being moved onto a qudit substrate. It does not.
+  Porting buys auditability and supply-chain independence, and those are the reasons we list it.
+* Not that our lattice post-quantum primitives are native. The ML-KEM and ML-DSA paths in the shipped
+  tree are Rust crate calls — this repository included — and replacing them natively is planned work
+  in `qns/ROADMAP.md`, not a product.
+* Not priority over Anthropic's internal research. We hold a dated public record from January 2026 and
+  are content to be judged on it, which is a different and much smaller thing.
+
+## An invitation to Anthropic
+
+Delineating these architectures is not a dispute; it is the prerequisite for working together.
+
+Your group built a machine-checked complexity theory of lattice problems. That is a major theoretical
+achievement, and it is exactly the capability the industry needs next to a physical substrate and a
+deployed naming layer, because the two together are what turn a proof into something an operator can
+run and an auditor can check. The productive path is one architecture worked on jointly, not two
+tracks running side by side and discovering each other's assumptions in review.
+
+So: the AUF Consortium is open, and it is open to you — to your research group and to Anthropic as an
+institution, alongside the independent researchers, system integrators, AI solution providers and
+institutional labs it already names. The terms are the ones published in section 7 of the AUF master
+lattice-ecosystem delineation, and nothing about them depends on who filed first. That delineation is
+a five-page PDF and is not in this repository; write to the address below and we will send the copy
+we hold, in whatever form is most useful to you. Prior timing and independent development matter far
+less here than settling a unified, multi-tiered standard before the industry settles for a fragmented
+one. What we would like to build together is tiered, standards-audited deployment: a named record that
+can carry several independent signature proofs at once — classical, lattice, hash-based — so that a
+break in any one of them becomes a key-policy decision rather than a loss of identity, with each tier
+graded against published vectors and every step count printed before the run that scores it.
+
+Concretely, and with no formality required to start: read this repository's [rule](#the-rule) and its
+[`qns/ROADMAP.md`](qns/ROADMAP.md), tell us where the binding is wrong, and we will fix it in place and
+credit the finding. If you would rather look at the substrate, the native-language path is the part of
+this corpus your background makes interesting, and we will run whatever check you propose against it.
+Write to **research@cr8os.com** and it reaches the people building this, not a mailbox nobody reads.
+
+— Babatope Yishai Afolabi, Aevov Technologies / cr8OS Foundation
