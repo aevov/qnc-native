@@ -37,13 +37,11 @@
 //! first is this crate's job. The caller must pass an offset taken from the record's own
 //! field table, not from anything the sidecar says, and it must have verified the BIP-340
 //! half over those same span bytes first -- `qns_native::verify::verify_hybrid_with` does.
-//! The second is outside this repository: `specs/qns/record.v1.json` has no such field yet,
-//! so a real QNS record carries nothing for `pq_bind_at` to point at. Until that field lands
-//! (`qns/ROADMAP.md` phase 0 item 1, which re-signs every fixture) the guarantee this crate
-//! can check is proven against synthetic spans only, and the published claim stays as
-//! `qns/ROADMAP.md` words it: the halves are bound so that neither can be re-paired with
-//! another record's bytes, and the post-quantum key is trusted by whatever names it outside
-//! the record.
+//! The second condition was a gap in the other repository and is now closed: the record
+//! format that carries the field is `specs/qns/record.v2.json` there, which is v1 plus one
+//! 32-byte header field at offset 17, inside the span the classical signature covers.
+//! `qns_record_v1` has no such field, so the hybrid check reports that the layout cannot be
+//! bound instead of comparing nothing. `qns/ROADMAP.md` phase 0 item 1 records the same.
 //!
 //! Verification refuses unless both halves check against the same message: `pq_verify` here
 //! returns `Err` for any failure including a wrong-length key, and the composite check lives
@@ -73,10 +71,14 @@ use std::convert::TryFrom;
 pub const BIND_TAG: &[u8] = b"CR8QNC/bind";
 
 /// Names the exact construction so a verifier can refuse a record whose halves were made by
-/// different rules rather than silently accepting the wrong one. It stays `v1` while no record
-/// format carries `pq_bind`: the check below only becomes reachable once one does, and the
-/// change that adds that field to `specs/qns/record.v1.json` bumps this label in the same
-/// commit, so a reader can tell the two rules apart from the bytes alone.
+/// different rules rather than silently accepting the wrong one. It stays `v1` now that
+/// `specs/qns/record.v2.json` carries `pq_bind`, and the reason is that nothing this label is
+/// for changed: `bind_message`, the widths and both halves' algorithms are the same bytes as
+/// before, so a sidecar written by an older build of this crate is byte-identical to one
+/// written by this one. What changed is which record formats can be bound -- v1 has no
+/// `pq_bind` field and v2 does -- and that difference is already carried in the record's own
+/// version byte, which is inside `bind_message`. Bumping this label would make two builds
+/// that accept the same bytes disagree about what the scheme is called.
 pub const ALG_ID: &str = "QNC-HYB-MLDSA65-SCHNORR64-v1";
 
 /// BIP-340's signature width: r_x (32) then s (32). It is fixed, and it is the same number

@@ -62,30 +62,39 @@ this branch,     B's pair against a span naming B (control)                   QN
 this branch,     owner's pair, no --pq-bind-at                                 qnc: verify needs… rc=2
 ```
 
-What is left is the record, and it is why this is a branch and not `main`:
+What was left is the record. Items 1 and 2 below were written as open work; both have since landed
+in the `cr8OS-complete-quantum` checkout, and their status lines say what is true now. The binding
+code in this crate is still on a branch and not on `main`.
 
-1. **Outstanding.** Carry `pq_bind = SHA-256("CR8QNC/bind" || pq_pk)` in a 32-byte field inside the
-   signed span, declared in `specs/qns/record.v1.json` before `sig` and emitted by
-   `tools/qschema.mjs`, so the classical half commits to the post-quantum key. This re-signs every
-   committed fixture, moves the span length by 32 bytes, and re-points roughly twenty pinned
-   digests and span literals across `manifest.json`, `tools/qns-wire.mjs`, `qns-native/src/query.rs`
-   and the `cr8-extension` tests. It also has to decide whether `version` stays 1 or the schema is
-   published as `record.v2.json`, because a v1 reader pointed at a v2 record does not misparse it
-   quietly — it reads the wrong bytes as the signature.
-2. **Landed in the crate, outstanding in QNS.** The refusal rows are here (`tests/hybrid.rs` rows
+1. **Landed 2026-12-07, as a new schema rather than an edit to v1.** `pq_bind =
+   SHA-256("CR8QNC/bind" || pq_pk)` is a 32-byte field in the header at offset 17 of
+   `specs/qns/record.v2.json`, declared there and emitted by `tools/qschema.mjs`, so the classical
+   half commits to the post-quantum key. Two predictions in the original wording were wrong, and
+   the commit says so. The schema was published as `record.v2.json` with `version` equal to 2
+   rather than keeping `version` at 1, because a v1 reader pointed at a record with an extra header
+   field reads the wrong bytes as the signature. And no committed fixture was re-signed: the hybrid
+   rows and `tools/qns-pq-run.sh` build their v2 record from the decoded fields of the existing
+   `station-a` fixture, so the pinned digests and span literals in `manifest.json`,
+   `tools/qns-wire.mjs`, `qns-native/src/query.rs` and the `cr8-extension` tests moved by zero. The
+   sign tag and `ALG_ID` stayed unchanged for the reason given at `ALG_ID` in `src/lib.rs`.
+2. **Landed in both.** The refusal rows are here (`tests/hybrid.rs` rows
    `a_wholly_substituted_post_quantum_pair_refuses`, `a_span_that_does_not_carry_the_bound_field_refuses`,
    `the_bound_field_names_exactly_one_key`, and the flipped assertion in
-   `a_signature_under_another_post_quantum_key_refuses`). `qns-native` still calls the helper without
-   an offset, so its `verify-pqc` rows go red the moment they point at this binary and need the same
-   change: pass the generated field offset through `pq::check_with` and land the sidecar substitution
-   row on the wire.
+   `a_signature_under_another_post_quantum_key_refuses`). `qns-native` now passes the offset out of
+   the generated field table into the helper call, and the substitution row is on the wire:
+   `a_sidecar_replaced_whole_refuses` in `qns-native/tests/hybrid.rs`, with mutants
+   `M6-bind-offset-zero` and `M7-bind-not-passed` in `tools/qns-pq-teeth.sh` killing their named
+   rows. A `qns_record_v1` record is reported as unbindable rather than passed.
 3. **Landed.** Mutant `M5-span-pin-not-checked` in `tools/teeth-sweep.sh` neutralizes the comparison
    and is killed by the substitution row; the sweep reports 5 mutants killed and a green control.
 
-Until item 1 lands, write the guarantee as: the halves are bound so that neither can be re-paired
-with another record's bytes, and the post-quantum key is trusted by whatever names it outside the
-record. That sentence is still the true one about a deployed QNS record, and it is the one published
-in the 2026-12-06 lattice notice.
+What is still open is a producer. `verify_hybrid` has no caller outside `qns-native`'s own binary and
+tests: `cr8-client-rs` publishes and verifies `qns_record_v1` through its classical-only path, so no
+record currently in the mesh carries the field. A v1 record given to `qns-wire verify-pqc` is refused
+for that reason. So the sentence to use about a deployed record is still the weaker one -- the halves
+are bound so that neither can be re-paired with another record's bytes, and the post-quantum key is
+trusted by whatever names it outside the record -- and it strengthens when a publisher writes a v2
+record. The 2026-12-06 lattice notice uses that weaker sentence, and it stays correct.
 
 ## Phase 1 — an arithmetic substrate in Qassembly
 

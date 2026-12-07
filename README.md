@@ -15,7 +15,7 @@ through one binary and one text format; see [`qns/INTEGRATION.md`](qns/INTEGRATI
 | --- | --- |
 | The binding rule works | `cargo test --offline` — 15 rows, all passing |
 | Each rule is checked, not assumed | `sh tools/teeth-sweep.sh` — 5 mutants, each detected by the row that tests it, restored tree passing |
-| A span can name the post-quantum key it accepts | row `a_wholly_substituted_post_quantum_pair_refuses`, detected by mutant `M5-span-pin-not-checked`; the record field itself is `qns/ROADMAP.md` phase 0 item 1 and is not in any shipped record format yet |
+| A span can name the post-quantum key it accepts | row `a_wholly_substituted_post_quantum_pair_refuses`, detected by mutant `M5-span-pin-not-checked`; in a real record the field is `specs/qns/record.v2.json` in the cr8OS checkout, graded by row `a_sidecar_replaced_whole_refuses` in `qns-native/tests/hybrid.rs` |
 | The widths are what the code says | `qnc selftest` prints `WIDTHS seed=32 pq_pk=1952 pq_sig=3309 schnorr=64 pk_bip=32` |
 | Anthropic's November lattice result changes what is shipped here | No. Their own `lattices/README.md:40` says so; see [the dated record](#the-dated-record-around-this-work) below |
 | It is quantum-native compute | No. Not yet. |
@@ -65,12 +65,16 @@ are `pq_bind` for the key supplied. A sidecar replaced whole — new key, new si
 is refused by that comparison. That substitution was measured on `station-a.bin` before the check
 existed, and it verified.
 
-What is left is the record field, not the check. No QNS record format carries `pq_bind` yet, so there
-is no offset a real record can point at: `specs/qns/record.v1.json` gains it under `qns/ROADMAP.md`
-phase 0 item 1, which re-signs every committed fixture. Until that lands this rule is proven against
-synthetic spans (`tests/hybrid.rs`) and the helper refuses to verify a record that carries nothing.
-Both lengths are checked before encoding, so the prefixes make the encoding self-describing rather
-than unambiguous — the fixed widths do that.
+The record field exists now. `specs/qns/record.v2.json` in the cr8OS checkout is v1 plus one
+32-byte `pq_bind` header field at offset 17, which is inside the span the BIP-340 signature
+covers, and `qns-native/tests/hybrid.rs` refuses a substituted sidecar against those bytes in row
+`a_sidecar_replaced_whole_refuses`. A `qns_record_v1` record carries no such field, so the hybrid
+check reports that the layout cannot be bound instead of comparing nothing. The v1 fixtures were
+not re-signed: v1 stays a valid format for the classical half, and the version byte is what tells
+a reader which rules its bytes follow.
+
+Both length prefixes are checked before anything is encoded. The fixed key and signature widths,
+not the prefixes, are what make the message unambiguous.
 
 The reason binding matters at all is that concatenation is not a hybrid. If the two halves sign the
 same bytes independently, an attacker holding one live signature from a victim gets two chances to

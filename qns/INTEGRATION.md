@@ -74,6 +74,13 @@ schema path directly, so a v2 is a generator change, a kernel header change, a s
 and a fixture regeneration — a schema migration whose entire purpose is to carry bytes that do not
 need to be inside the record.
 
+Updated 2026-12-07: the migration in that last sentence happened, for 32 bytes. `record.v2.json`
+now exists in `cr8OS-complete-quantum` and `tools/qschema.mjs` generates three layouts from one
+schema set. The arithmetic above is unchanged and still rules: the ML-DSA signature stays in the
+sidecar, because 5261 bytes does not fit under a 4096-byte ceiling. What v2 carries is the key
+commitment, which is what the record needed in order to refuse a substituted sidecar on its own
+bytes rather than on the sidecar's say-so.
+
 The record is what BIP-340 signs, and that stays true. The sidecar is bound to it by content: the
 ML-DSA signature covers the span bytes, the publisher key and the BIP-340 signature, so a sidecar
 cannot be moved to a different record without breaking. Mutant `M5-span-not-fed` proves the binding
@@ -87,6 +94,11 @@ proves it by pairing `station-a.bin` with a sidecar made for `station-a-qik.bin`
   and 7 `hybrid` rows were added.
 * Nothing in QNS depends on `qnc` being installed. `verify` behaves exactly as it did. Only
   `verify-pqc` reaches outside the repository, and if it cannot reach it, it says so and refuses.
+
+The row counts in the first bullet are the state at that landing. `record.v2.json` added hybrid
+rows afterwards, so read them from the suite instead of from here:
+`cargo test --offline` in `cr8OS-complete-quantum/qns-native`, with `QNC_BIN` pointing at a built
+`qnc`, prints a `test result` line per target.
 
 ## Reproduce
 
