@@ -19,7 +19,8 @@ All timestamps are UTC. Author dates are used for git reads, and each row says w
 | 2026-12-01T17:16:22Z | `d504bb6` | `olokun` computes real ML-KEM, ML-DSA and AES-GCM instead of padded digests: 13 ML-DSA references in `olokun/src/lib.rs`, where the pinned commit had zero. | `cr8OS-2.0`, `orisha/olokun/src/lib.rs` |
 | 2026-12-06 | this repository | The binding rule lands: ML-DSA-65 over the record span plus the publisher key plus the BIP-340 signature, with 12 rows and a 4-mutant teeth sweep. | `src/lib.rs`, `tests/hybrid.rs`, `tools/teeth-sweep.sh` |
 | 2026-12-06 | `cr8OS-complete-quantum` | QNS gets the second gate: `qns-native/src/pq.rs`, `verify_hybrid()` and the `qns-wire verify-pqc` verb, plus a 5-mutant sweep of its own. | `qns/INTEGRATION.md` |
-| 2026-12-06T22:51Z | this repository, branch `phase0-pq-bind` | The reverse binding lands as a check: `pq_verify` reads a 32-byte `pq_bind` out of the span at a caller-supplied offset and refuses unless it is `SHA-256("CR8QNC/bind" \|\| pq_pk)`. 15 rows, 5 mutants, and `sha2 0.10.9` added as the one SHA-256 the scheme needs. No record format carries the field yet, so this is on a branch and not on `main`. | `src/lib.rs`, `tests/hybrid.rs`, `tools/teeth-sweep.sh`, `build/teeth/results.tsv` |
+| 2026-12-06T22:51Z | this repository, branch `phase0-pq-bind` | The reverse binding lands as a check: `pq_verify` reads a 32-byte `pq_bind` out of the span at a caller-supplied offset and refuses unless it is `SHA-256("CR8QNC/bind" \|\| pq_pk)`. 15 rows, 5 mutants, and `sha2 0.10.9` added as the one SHA-256 the scheme needs. No record format carries the field yet, so this is on a branch and not on `main`. | `src/lib.rs`, `tests/hybrid.rs`, and `sh tools/teeth-sweep.sh` for the sweep table |
+| 2026-12-07T00:41Z | `4ca53db`, branch `phase0-pq-bind` | The README gains the dated public record — nine rows re-read from the GitHub and Zenodo APIs in the commit run, the earliest of them ten months before pr#66 — and the invitation whose terms are section 7 of the AUF master delineation. No claim about the crate changes, and `ALG_ID` stays `-v1`. | `README.md`, and the commands under "Re-run every row" for each date |
 
 ## What this supports
 
@@ -65,10 +66,29 @@ gh api repos/anthropics/formal-math/pulls/66 \
 
 # 6 — the first commit where the lattice arithmetic is real
 git -C "$O" show d504bb6:orisha/olokun/src/lib.rs | grep -c 'ml_dsa\|MlDsa\|ml-dsa'   # 13
+
+# 10 — the README's dated public record, each row from the API that publishes it
+for r in Aevov-NeuroSymbolic-NeuroResonance-root qns-specification acl-3.0; do
+  printf 'first-commit %-44s ' "$r"
+  gh api "repos/aevov/$r/commits?per_page=100" --paginate --jq '.[].commit.committer.date' \
+    | LC_ALL=C sort | head -1
+done
+for r in neuroresonance-theory Neuronance; do
+  printf 'repo-created   %-44s ' "$r"; gh api "repos/aevov/$r" --jq .created_at
+done
+for z in 18407686 18913463 19228432; do
+  printf 'zenodo %-10s ' "$z"
+  curl -s "https://zenodo.org/api/records/$z" \
+    | jq -r '(.metadata.publication_date + " " + .metadata.title) | .[0:44]'
+done
 ```
 
 `sh tools/provenance-check.sh` runs rows 1 and 6 against whatever the working tree holds now, so
-this table cannot quietly stop being true.
+this table cannot quietly stop being true. Rows 7 to 9 are graded by `cargo test --offline` and the
+two sweeps instead of by a command here. The last block is not in the script at all: it reads four
+repositories and three Zenodo records over the network, and a gate whose pass depends on a network
+read is a gate that goes red on a plane. Run it by hand before publishing anything that quotes those
+dates.
 
 ## The crates this repository depends on
 
