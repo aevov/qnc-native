@@ -27,14 +27,31 @@ APIs, commands printed in `PROVENANCE.md`) and by the public specification repos
 quantum-web-standards/REFERENCES.md; the 2026-12-09 wave-ladder and delineation publications
 associate this repository with that published set.
 
+## Visibility and licence
+
+This repository is public to read. That is not a licence grant, and the distinction matters here.
+`LICENSE` is proprietary — "Unauthorized copying, distribution, modification, or any other use of this
+software or its source code, in whole or in part, is strictly prohibited without the prior written
+consent of Aevov" — `Cargo.toml` carries `publish = false`, and the crate is not on crates.io. What
+publication does give is review: clone the tree, run `cargo test --offline`, run the two scripts under
+[Build](#build), and tell us where the binding rule is wrong. Anything beyond reading and checking
+needs a written licence.
+
+Two rows of the Status table below cite evidence held in `cr8OS-complete-quantum`, which is not
+published. Those rows are reported claims, not things a reader of this repository can open. Everything
+graded in this tree — the 15 test rows, the 5-mutant sweep, the four crate-pin and build rows of the
+provenance script — is checkable from a clone. [`PROVENANCE.md`](PROVENANCE.md) names which dated
+anchors a stranger can verify and which cannot, and `sh tools/provenance-check.sh` prints the same
+split as SKIP rows when no cr8OS checkout is reachable.
+
 ## Status
 
 | Claim | Evidence |
 | --- | --- |
 | The binding rule works | `cargo test --offline` — 15 rows, all passing |
 | Each rule is checked, not assumed | `sh tools/teeth-sweep.sh` — 5 mutants, each detected by the row that tests it, restored tree passing |
-| A span can name the post-quantum key it accepts | row `a_wholly_substituted_post_quantum_pair_refuses`, detected by mutant `M5-span-pin-not-checked`; the record format that carries the field is `specs/qns/record.v2.json` in the cr8OS checkout (commit `2b6ee416`), graded there by row `a_sidecar_replaced_whole_refuses` |
-| The composite check runs on record bytes | in the cr8OS checkout: `sh tools/qns-pq-run.sh` prints `HYBRID OK span=67` on a v2 record built from the committed station-a payload and exit 1 on five refusal rows, and `sh tools/qns-pq-teeth.sh` reports seven mutants, each killing its own rows, with a green restored control at 35 rows |
+| A span can name the post-quantum key it accepts | graded in this repository: row `a_wholly_substituted_post_quantum_pair_refuses`, detected by mutant `M5-span-pin-not-checked`. Separately, the record format that carries the field is `specs/qns/record.v2.json` in the cr8OS checkout (commit `2b6ee416`), graded there by row `a_sidecar_replaced_whole_refuses` — not openable from a clone of this repository |
+| The composite check runs on record bytes | Reported, not checkable from here: in the cr8OS checkout, `sh tools/qns-pq-run.sh` prints `HYBRID OK span=67` on a v2 record built from the committed station-a payload and exit 1 on five refusal rows, and `sh tools/qns-pq-teeth.sh` reports seven mutants, each killing its own rows, with a green restored control at 35 rows. That checkout is private |
 | A record published today carries that field | No. No producer writes v2 yet; see the paragraph under [The rule](#the-rule) |
 | The widths are what the code says | `qnc selftest` prints `WIDTHS seed=32 pq_pk=1952 pq_sig=3309 schnorr=64 pk_bip=32` |
 | Anthropic's November lattice result changes what is shipped here | No. Their own `lattices/README.md:40` says so; see [the dated record](#the-dated-record-around-this-work) below |
@@ -96,12 +113,15 @@ is what tells a reader which rules its bytes follow.
 Both length prefixes are checked before anything is encoded. The fixed key and signature widths,
 not the prefixes, are what make the message unambiguous.
 
-What has not changed is who writes records. No QNS producer emits a v2 record yet. In the cr8OS
-checkout, `record_layout()` in `tools/qns-sign.c` returns the v1 table, `cr8-client-rs` signs and
-verifies `QNS_RECORD_V1`, and `verify_hybrid` has no caller outside `qns-native`'s own binary and
-tests. The sentence to use about a deployed record is therefore still the weaker one: the halves are
-bound so that neither can be re-paired with another record's bytes, and the post-quantum key is
-trusted by whatever names it outside the record. That changes when a publisher writes a v2 record;
+What has not changed is who writes records. No QNS producer emits a v2 record yet. Two reads in the
+cr8OS checkout establish that, both re-opened on 2026-12-09: `cr8-client-rs`'s publisher uses
+`QNS_RECORD_V1` (`src/qns_records.rs:117` imports that layout and `:703` signs with it, and the only v2
+builder in the crate — `src/qns_follower.rs:732` — sits under the `#[cfg(test)]` gate at `:537`), and
+`tools/qns-sign.c:192` takes the layout from the record's bytes rather than fixing one, so a v2 record
+would verify there while nothing writes one. `verify_hybrid` has no caller outside `qns-native`'s own
+binary and tests. The sentence to use about a deployed record is therefore still the weaker one: the
+halves are bound so that neither can be re-paired with another record's bytes, and the post-quantum key
+is trusted by whatever names it outside the record. That changes when a publisher writes a v2 record;
 the format and the check are in place now.
 
 The reason binding matters at all is that concatenation is not a hybrid. If the two halves sign the
@@ -185,7 +205,11 @@ PROVENANCE.md             dated record of where the post-quantum work in this co
 ## The dated record around this work
 
 These are the dates the corpus publishes. Each was read from the GitHub or Zenodo API in the run that
-wrote this table, not from memory; `PROVENANCE.md` prints the commands.
+wrote this table, not from memory; `PROVENANCE.md` prints the commands. Every row here is an
+unauthenticated read of a public API — a repository on GitHub, a Zenodo record, or a pull request — and
+`PROVENANCE.md` re-ran each one on 2026-12-09 from an anonymous client. The dates that depend on the
+private `cr8OS-complete-quantum` checkout are not in this table; they are rows 1, 2, 3 and 6 of
+`PROVENANCE.md`, and that file's section "What a reader of this repository alone can check" names them.
 
 | Date (UTC) | What happened | Source |
 |---|---|---|
@@ -193,7 +217,7 @@ wrote this table, not from memory; `PROVENANCE.md` prints the commands.
 | 2026-01-17T02:13:36Z | First commit in `aevov/qns-specification` — the `.q` naming layer this crate signs records for, resolving to Content-Identified Pointers | GitHub API |
 | 2026-01-28 | Zenodo record for Quantum Mirror Theory, DOI `10.5281/zenodo.18407686` — the base-20 qudit carrier, H₂₀ = ℂ²⁰, and the cascade P₄₈ → Λ₂₄ → E₈ → D₄ → A₂ → S₁ | Zenodo API |
 | 2026-01-28T22:56:42Z | `aevov/neuroresonance-theory` repository created | GitHub API |
-| 2026-01-29T17:34:30Z | `aevov/qns` first commit `935f035d` publishes `docs/QDP-Framework-v0.1.pdf` — the framework document for the `.q` naming layer whose records this crate signs; 1,020,547 bytes, sha256 `7c2966f1d5e81e79d8ab5bc94dc9d13bf1b4a763355e1cc386090dc2cedbcbaa`, equal to the copy in `cr8OS-complete-quantum`'s `quantum-web-standards` submodule | GitHub API + sha256 |
+| 2026-01-29T17:34:30Z | `aevov/qns` first commit `935f035d` publishes `docs/QDP-Framework-v0.1.pdf` — the framework document for the `.q` naming layer whose records this crate signs; 1,020,547 bytes, sha256 `7c2966f1d5e81e79d8ab5bc94dc9d13bf1b4a763355e1cc386090dc2cedbcbaa`, equal to the copy published at `aevov/quantum-web-standards` `qdp-framework/QDP-Framework-v0.1.pdf` | GitHub API + sha256 |
 | 2026-02-12T05:00:23Z | First commit in `aevov/acl-3.0` | GitHub API |
 | 2026-03-08 | Zenodo record for Resonance Physics, DOI `10.5281/zenodo.18913463` | Zenodo API |
 | 2026-03-26 | Zenodo record for Neuroresonance Theory, DOI `10.5281/zenodo.19228432` | Zenodo API |
@@ -245,6 +269,9 @@ Concretely, and with no formality required to start: read this repository's [bin
 and its [`qns/ROADMAP.md`](qns/ROADMAP.md), tell us where the binding is wrong, and we will correct it
 in place and credit the finding. If you would rather look at the substrate, the native-language path
 is the part of this corpus your background is best placed to judge, and we will run whatever check you
-propose against it. Write to research@cr8os.com; the message reaches the people building this.
+propose against it. This repository is open to read and to review, and that is what the publication is
+for: it is not a licence grant, as [Visibility and licence](#visibility-and-licence) states, so a joint
+tier starts with review and correspondence rather than with code reuse. Write to research@cr8os.com; the
+message reaches the people building this.
 
 — Babatope Afolabi, Aevov Technologies / cr8OS Foundation

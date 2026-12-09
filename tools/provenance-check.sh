@@ -3,20 +3,23 @@
 #
 # This repository builds offline only: ml-dsa 0.1.0-rc.2 resolves sha3, and sha3's current release
 # needs a keccak version that has been yanked, so `cargo build` without the committed lockfile
-# fails to resolve. That makes Cargo.lock load-bearing, which in turn makes it something a later
-# edit can break quietly. The script grades three things a reader cannot see from a green test
-# table:
+# fails to resolve. That makes Cargo.lock something the build depends on, which in turn makes it
+# something a later edit can break quietly. The script grades three things a reader cannot see from a
+# green test table:
 #
 #   1. the manifest pins the same ml-dsa version cr8OS-2.0/orisha has carried since 0df961f,
 #   2. the lockfile resolves exactly the versions the manifest names, with nothing extra,
-#   3. PROVENANCE.md's two git dates still read the way the file says, if the orisha checkout is
+#   3. PROVENANCE.md's two git dates still read the way the file says, when an orisha checkout is
 #      reachable from here.
 #
 # Item 3 is the one that stops a document from ageing badly. The pins are an April 2026 fact and
 # the working implementation is a December 2026 fact, and if a reader ever moves one of those
-# commits the sentence has to move with it.
+# commits the sentence has to move with it. Those two commits live in `cr8OS-complete-quantum`, which
+# is not published, so a reader of this repository alone cannot reach them. That case prints SKIP for
+# both rows and says so in the summary: the run grades the four rows that are checkable from a clone
+# and reports the two it could not, rather than passing them or failing them.
 #
-# POSIX sh, no Python, no node. Exits 0 when every row is true, 1 when any is not, 2 when the
+# POSIX sh, no Python, no node. Exits 0 when every graded row is true, 1 when any is not, 2 when the
 # repository layout itself is not what this script expects.
 
 set -e
@@ -27,9 +30,13 @@ cd "$REPO"
 [ -f Cargo.toml ] && [ -f Cargo.lock ] || { echo "provenance-check: run it from the qnc-native root" >&2; exit 2; }
 
 fails=0
+skips=0
 row() { # row <name> <verdict> <detail>
     if [ "$2" = OK ]; then
         printf 'OK    %-28s %s\n' "$1" "$3"
+    elif [ "$2" = SKIP ]; then
+        printf 'SKIP  %-28s %s\n' "$1" "$3"
+        skips=$((skips + 1))
     else
         printf 'FAIL  %-28s %s\n' "$1" "$3"
         fails=$((fails + 1))
@@ -67,13 +74,13 @@ else
     row "offline build" FAIL "cargo build --offline failed; Cargo.lock is out of date or the registry cache moved"
 fi
 
-# 3 -- the two git dates PROVENANCE.md quotes, if the corpus is reachable.  This repository is
-# independent, so there is no structural reason for the cr8OS checkout to be nearby: $ORISHA_REPO
-# wins, then the two places it has lived on this host.  When none is found the row says the dates
-# are unverified from here rather than pretending to have checked them.
+# 3 -- the two git dates PROVENANCE.md quotes, if a cr8OS checkout is reachable.  This repository is
+# independent, so there is no structural reason for one to be nearby, and on a machine that only has
+# a clone of this repository it cannot be: $ORISHA_REPO names the checkout explicitly, else a sibling
+# directory of this one is tried.  When neither resolves, rows 1 and 6 of PROVENANCE.md are reported
+# as skipped rather than as checked.
 CRP=""
-for c in "${ORISHA_REPO:-}" "$REPO/../cr8OS-complete-quantum/cr8OS-2.0" \
-         "$HOME/Desktop/complete quantum/cr8OS-complete-quantum/cr8OS-2.0"; do
+for c in "${ORISHA_REPO:-}" "$REPO/../cr8OS-complete-quantum/cr8OS-2.0"; do
     [ -n "$c" ] && git -C "$c" rev-parse >/dev/null 2>&1 && CRP=$c && break
 done
 if [ -n "$CRP" ]; then
@@ -92,13 +99,21 @@ if [ -n "$CRP" ]; then
         row "implementation commit" FAIL "d504bb6 $real_date with $calls_at_real calls; PROVENANCE.md row 6 needs updating"
     fi
 else
-    row "pin commit" FAIL "orisha checkout not reachable at $CRP; the dates in PROVENANCE.md are unverified from here"
+    row "pin commit" SKIP "0df961f lives in cr8OS-complete-quantum, which is not published; set ORISHA_REPO to a local checkout to grade this row"
+    row "implementation commit" SKIP "d504bb6 lives in cr8OS-complete-quantum, which is not published; set ORISHA_REPO to a local checkout to grade this row"
 fi
 
 echo
-if [ "$fails" -eq 0 ]; then
-    echo "PROVENANCE OK: the pins, the offline build and the dated record agree"
+graded=$(( 6 - skips ))
+if [ "$fails" -eq 0 ] && [ "$skips" -eq 0 ]; then
+    echo "PROVENANCE OK: 6 rows graded, 0 skipped -- the pins, the offline build and the dated record agree"
     exit 0
 fi
-echo "PROVENANCE INCOMPLETE: $fails row(s) above disagree with PROVENANCE.md"
+if [ "$fails" -eq 0 ]; then
+    echo "PROVENANCE OK (partial): $graded rows graded, $skips skipped as not reachable from a public clone"
+    echo "  The skipped rows are the two cr8OS-complete-quantum commit dates in PROVENANCE.md."
+    echo "  Nothing in this run checked them; a reader of this repository alone cannot."
+    exit 0
+fi
+echo "PROVENANCE INCOMPLETE: $fails row(s) above disagree with PROVENANCE.md ($skips skipped)"
 exit 1

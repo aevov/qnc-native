@@ -63,8 +63,11 @@ this branch,     owner's pair, no --pq-bind-at                                 q
 ```
 
 What was left is the record. Items 1 and 2 below were written as open work; both have since landed
-in the `cr8OS-complete-quantum` checkout, and their status lines say what is true now. The binding
-code in this crate is still on a branch and not on `main`.
+in the `cr8OS-complete-quantum` checkout, and their status lines say what is true now. The binding code
+this page stamps 2026-12-06T22:51Z was written on branch `phase0-pq-bind` and now sits on `main` of this
+repository, at `224d1ba` and the commits after it; that branch name records where the run was made, not
+a branch still waiting to be merged. Corrected 2026-12-09, when the sentence above it still read "is
+still on a branch and not on `main`".
 
 1. **Landed 2026-12-07, as a new schema rather than an edit to v1.** `pq_bind =
    SHA-256("CR8QNC/bind" || pq_pk)` is a 32-byte field in the header at offset 17 of
@@ -112,7 +115,8 @@ gaps, each of which is a measured property of the assembler rather than an opini
    constants are not small: `gamma1 = 2^19 = 524,288`, `gamma2 = (q-1)/32 = 261,888`, and
    `two_gamma2 = 523,776`. The set this crate uses, read out of the dependency rather than
    remembered: `k = 6`, `l = 5`, `eta = 4`, `tau = 49`, `lambda = 48`, `omega = 55`, at
-   `~/.cargo/registry/src/*/ml-dsa-0.1.0-rc.2/src/lib.rs:825-834`.
+   `~/.cargo/registry/src/*/ml-dsa-0.1.0-rc.2/src/lib.rs:823-832` (`type K = U6` at 823, `type L = U5`
+   at 824, through `const TAU: usize = 49` at 832).
 3. **Modular reduction.** `ml-dsa` reduces mod `q` after every ring operation. There is no
    division opcode and no Barrett or Montgomery path. Phase 1 ends when a Qassembly routine adds,
    subtracts and multiplies two elements of Z_q and agrees with `olokun`'s Rust result on a fixed

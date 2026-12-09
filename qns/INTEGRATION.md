@@ -7,6 +7,14 @@ change does not put one there.
 What landed in `cr8OS-complete-quantum` on 2026-12-06 is a second gate in front of the same record,
 and the only thing it adds to QNS is a question.
 
+That repository is not published, so no path named on this page — `qns-native/`, `user/cr8pkg.c`,
+`tools/qschema.mjs`, `specs/qns/record.v2.json` — is a link a reader of this repository can follow. What
+is openable from here is this repository's own `src/`, `tests/` and `tools/`, and the `qnc` binary's
+command line and sidecar text format described below, which together are the whole interface between the
+two trees. A reader can exercise that interface directly: `qnc sign`, `qnc verify` and `qnc sidecar` run
+against any bytes, and the refusal cases in `tests/hybrid.rs` are the cases the gate in the other tree
+relies on.
+
 ## The two questions
 
 ```
@@ -32,20 +40,32 @@ signature. One line, four outcomes:
 The helper's `verify` verb now requires `--pq-bind-at <offset>`, the position of the record's
 `pq_bind` field inside the span, and there is no default for it. Pointing `QNC_BIN` at a binary from
 this branch therefore changes `verify-pqc` before any schema change lands: the helper exits 2, the
-mapping in `qns-native/src/pq.rs:245-256` reports `Unavailable`, and the wire prints
+mapping in `qns-native/src/pq.rs:328-338` reports `Unavailable`, and the wire prints
 `HYBRID FAIL pq-unavailable` at rc 1. That is the fail-closed direction — a record is never
 promoted by a helper it could not interrogate — and it is the reason the crate half and the record
 half are one change and not two releases.
 
-Two companion edits belong to `qns-native` when it takes this binary. It must pass the offset from
-the generated field table rather than a literal, and it must capture the helper's stderr: a usage
-refusal is written there, and `pq.rs` builds its `Unavailable` reason out of stdout, so today the
-line would print an empty explanation beside a real one.
+That paragraph describes the state on 2026-12-06. A v2 layout has since been published as
+`specs/qns/record.v2.json` in the same private checkout, `verify.rs` passes the offset from the
+generated field table rather than nothing, and a v1 layout is reported as unbindable instead of being
+compared against whatever 32 bytes follow the offset. The exit-2 path above is what a v1 record still
+does, which is the case the fail-closed design is for.
+
+The two companion edits that paragraph asked for have landed in that checkout. `verify.rs:275-277`
+takes the offset from the layout's field table — `fields.iter().find(|f| f.id == "pq_bind")`, then
+`f.offset` — rather than a literal, and `pq.rs:298` pipes the helper's stderr so the `Unavailable`
+reason built at `:332-335` carries the usage line written there instead of an empty explanation. Both
+files were re-opened in the private checkout on 2026-12-09; neither is in this repository, so those
+line numbers are a description of a tree a reader cannot fetch.
 
 The last row is the one to read carefully. `Unavailable` is a refusal with the same exit status as
 a failed verification, and it is named separately so nobody turns it into a pass later. It exists
-because `aevq/aevqcrypto/src/aevqcrypto_stubs.c:99-108` returns success when it cannot check, and a
-hybrid gate whose binary can be deleted is a gate whose binary will be deleted.
+because `aevq/aevqcrypto/src/aevqcrypto_stubs.c:99-108` — a file in the private `cr8OS-complete-quantum`
+checkout, so not openable from here — returns success when it cannot check: `aevqcrypto_verify` tests
+that the three pointers are non-null and then returns `AEVQCRYPTO_SUCCESS` without looking at the
+signature, with the comment `/* Real implementation verifies signature */` in place of the check.
+Re-read in that tree on 2026-12-09. A hybrid gate whose binary can be deleted is a gate whose binary
+will be deleted, and the same reasoning covers a binary that reports success for work it does not do.
 
 ## The sidecar
 
