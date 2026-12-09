@@ -9,6 +9,24 @@ mutation check behind each claim. It is separate from `cr8OS-complete-quantum` a
 post-quantum half. QNS — the `.q` naming and resolution layer — stays where it is and calls in
 through one binary and one text format; see [`qns/INTEGRATION.md`](qns/INTEGRATION.md).
 
+## Lineage
+
+This crate is the post-quantum signing half of the Wave 5 quantum web naming layer: it signs QNS
+records, and the record format that carries its field (`specs/qns/record.v2.json`) lives in the
+cr8OS checkout. The wave ladder this sits on is published in
+[quantum-web-standards](https://github.com/aevov/quantum-web-standards) (WAVE-LADDER.md maps the
+external AI-wave and web-wave literature onto AUF Waves 3, 3.5, 4, 5 and 6.5; REFERENCES.md indexes
+the repositories by rung). The quantum internet vs quantum web boundary is fixed in
+[quantum-internet/DELINEATION.md](https://github.com/aevov/quantum-internet/blob/main/DELINEATION.md):
+this repository is on the quantum web side — post-quantum signatures on classical infrastructure,
+with no entanglement-level hardware claim, consistent with the "No. Not yet." row in the Status
+table below and with "What we do not claim".
+
+Seniority for this line is carried by the dated record below (dates read from the GitHub and Zenodo
+APIs, commands printed in `PROVENANCE.md`) and by the public specification repositories named in
+quantum-web-standards/REFERENCES.md; the 2026-12-09 wave-ladder and delineation publications
+associate this repository with that published set.
+
 ## Status
 
 | Claim | Evidence |
@@ -229,4 +247,4 @@ in place and credit the finding. If you would rather look at the substrate, the 
 is the part of this corpus your background is best placed to judge, and we will run whatever check you
 propose against it. Write to research@cr8os.com; the message reaches the people building this.
 
-— Babatope Yishai Afolabi, Aevov Technologies / cr8OS Foundation
+— Babatope Afolabi, Aevov Technologies / cr8OS Foundation
