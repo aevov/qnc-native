@@ -91,7 +91,7 @@ Two things a reader who inspects the history should know rather than discover.
    The first pattern is `/home/` and not the full path: every blob in the range carries the same
    prefix, so the count is the same 11, and this file does not have to print the username to prove
    the point. The string is a directory layout on the author's machine. It names no credential.
-   Corrected 2026-12-09T23:34Z: the version pushed at `d5f2a03` used the full path as this command's
+   Corrected in `19089f4`, 2026-12-09: the version pushed at `d5f2a03` used the full path as this command's
    pattern, so the file still printed a host path while the sentence above it said the host paths were
    gone from the files at the current commit. The two reads that show both halves of that, and the
    pattern is a character class rather than the username so that the check does not print what it
