@@ -84,11 +84,24 @@ Two things a reader who inspects the history should know rather than discover.
    and rewriting the range would move the sha the dated record depends on. Two commands that read it:
 
    ```sh
-   git rev-list 90fb669 | while read -r c; do git show "$c:PROVENANCE.md" 2>/dev/null | grep -q /home/baba && echo "$c"; done | wc -l          # 11
+   git rev-list 90fb669 | while read -r c; do git show "$c:PROVENANCE.md" 2>/dev/null | grep -q '/home/' && echo "$c"; done | wc -l          # 11
    git rev-list 90fb669 | while read -r c; do git show "$c:tools/provenance-check.sh" 2>/dev/null | grep -q Desktop && echo "$c"; done | wc -l   # 11
    ```
 
-   The string is a directory layout on the author's machine. It names no credential.
+   The first pattern is `/home/` and not the full path: every blob in the range carries the same
+   prefix, so the count is the same 11, and this file does not have to print the username to prove
+   the point. The string is a directory layout on the author's machine. It names no credential.
+   Corrected 2026-12-09T23:34Z: the version pushed at `d5f2a03` used the full path as this command's
+   pattern, so the file still printed a host path while the sentence above it said the host paths were
+   gone from the files at the current commit. The two reads that show both halves of that, and the
+   pattern is a character class rather than the username so that the check does not print what it
+   reports:
+
+   ```sh
+   git grep -q '/home/[a-z]' d5f2a03; echo "rc=$?"   # 0 — a host path sat in this file's own audit command
+   git grep -q '/home/[a-z]' HEAD;    echo "rc=$?"   # 1 — no tracked file here carries one
+   ```
+
 2. The history was read for credentials before publication. Every blob reachable from `90fb669` was
    scanned for private-key headers, GitHub and cloud-provider token forms, and bearer strings, and for
    email addresses, host paths and token-shaped assignments; 0 matched the credential patterns. The

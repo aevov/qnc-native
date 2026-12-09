@@ -102,7 +102,8 @@ are `pq_bind` for the key supplied. A sidecar replaced whole — new key, new si
 is refused by that comparison. That substitution was measured on `station-a.bin` before the check
 existed, and it verified.
 
-The record field exists now, in the other repository. `specs/qns/record.v2.json` (cr8OS commit
+The record field exists now, in the other repository: `cr8OS-complete-quantum`, which is private.
+`specs/qns/record.v2.json` (cr8OS commit
 `2b6ee416`) is v1 plus one 32-byte `pq_bind` header field at offset 17, which is inside the span the
 BIP-340 signature covers, and `qns-native/tests/hybrid.rs` refuses a substituted sidecar against
 those bytes in row `a_sidecar_replaced_whole_refuses`. A `qns_record_v1` record carries no such
