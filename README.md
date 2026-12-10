@@ -1,8 +1,16 @@
-# qnc-native
+# quantum-lattice-cryptography
 
 The post-quantum half of a cr8OS record signature: a FIPS 204 ML-DSA-65 signature bound to the
 BIP-340 Schnorr signature the record already carries, so that neither half can be combined with
 another record's half and still verify.
+
+This repository was named `qnc-native` until 2026-12-10, when it was renamed on GitHub and given
+14 topics. `https://github.com/aevov/qnc-native` answers 301 to this URL. The Cargo package inside
+is still `qnc-native` -- `Cargo.toml` carries that name, the library is imported as `qnc_native`,
+and the binary is `qnc` -- and renaming the package is a separate change. Two files carry the rename
+and nothing else does: this README, and one error message in `tools/provenance-check.sh`, which said
+"run it from the qnc-native root" and now says "run it from the repository root". No code, no test
+and no build logic was modified.
 
 This repository holds the post-quantum signature code, one primitive at a time, with a test and a
 mutation check behind each claim. It is separate from `cr8OS-complete-quantum` and contains only the

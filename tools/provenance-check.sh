@@ -27,7 +27,7 @@ set -e
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
 
-[ -f Cargo.toml ] && [ -f Cargo.lock ] || { echo "provenance-check: run it from the qnc-native root" >&2; exit 2; }
+[ -f Cargo.toml ] && [ -f Cargo.lock ] || { echo "provenance-check: run it from the repository root" >&2; exit 2; }
 
 fails=0
 skips=0
