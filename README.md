@@ -20,7 +20,7 @@ through one binary and one text format; see [`qns/INTEGRATION.md`](qns/INTEGRATI
 
 ## Preconditions
 
-[Quantum Lattice Cryptography Pre-requisites]([https://github.com/aevov/quantum-internet/blob/main/DELINEATION.md](https://github.com/aevov/auf-papers/blob/master/papers-2026-10-12/geometric-reasoning-impossibility-paper.pdf))
+[Quantum Lattice Cryptography Pre-requisites]([https://github.com/aevov/quantum-internet/blob/main/DELINEATION.md](https://github.com/aevov/auf-papers/blob/master/papers-2026-10-12/geometric-reasoning-impossibility-paper.pdf])
 
 
 
