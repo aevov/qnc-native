@@ -17,6 +17,15 @@ mutation check behind each claim. It is separate from `cr8OS-complete-quantum` a
 post-quantum half. QNS — the `.q` naming and resolution layer — stays where it is and calls in
 through one binary and one text format; see [`qns/INTEGRATION.md`](qns/INTEGRATION.md).
 
+
+## Preconditions
+
+[Quantum Lattice Cryptography Pre-requisites]([https://github.com/aevov/quantum-internet/blob/main/DELINEATION.md](https://github.com/aevov/auf-papers/blob/master/papers-2026-10-12/geometric-reasoning-impossibility-paper.pdf))
+
+
+
+
+
 ## Lineage
 
 This crate is the post-quantum signing half of the Wave 5 quantum web naming layer: it signs QNS
