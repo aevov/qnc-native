@@ -293,3 +293,15 @@ tier starts with review and correspondence rather than with code reuse. Write to
 message reaches the people building this.
 
 — Babatope Afolabi, Aevov Technologies / cr8OS Foundation
+
+## Published reading
+
+The same material is published as seven HTML pages on the estate's Hugging Face Space,
+<https://wpwakanda-lattice-cryptography.static.hf.space/>, whose repository is
+<https://huggingface.co/spaces/wpwakanda/lattice-cryptography>. Each page carries the SHA-256 of the markdown
+source it was rendered from, and those sources are published under `src/` in that repository, so a reader can
+diff the pages against this file section by section. The Space restates the published files of this repository
+and adds no claim of its own. It names RFC 9955 §3.3 (July 2026) and ePrint 2017/460 (May 2017) as the nesting
+prior art the rule in [The rule](#the-rule) is read against, and it labels each statement as a specification,
+as a row graded by a test and a mutant in this tree, or as a report whose evidence sits outside this
+repository.

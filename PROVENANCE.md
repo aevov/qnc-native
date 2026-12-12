@@ -233,3 +233,41 @@ dates.
 `Cargo.lock` is committed and is derived from `orisha/Cargo.lock` with the root package renamed.
 It is not decoration: without it a fresh clone resolves the wrong graph and does not build. See
 `tools/provenance-check.sh`.
+
+## Publication note, 2026-12-12
+
+The material in `README.md` is also published as seven HTML pages on a Hugging Face Space:
+<https://wpwakanda-lattice-cryptography.static.hf.space/>, repository
+<https://huggingface.co/spaces/wpwakanda/lattice-cryptography>, tip `48a15666fdae271bd6b805a4bfda740b5de06680`
+read from `GET /api/spaces/wpwakanda/lattice-cryptography` on 2026-12-12T03:39Z. The pages are
+`index`, `binding-rule`, `record-layer`, `threat-model`, `dated-record`, `prior-art` and `substrate-path`.
+Each page prints the SHA-256 of the markdown source it was rendered from, and those seven sources are
+committed under `src/` in the Space repository, so the diff a reviewer needs is between two published trees.
+
+This note is a dated record, not a specification: it says what was published and where, and it does not add a
+claim. The Space restates `README.md`, `PROVENANCE.md` and the test and mutant names in this tree; the only
+new material there is the category label each statement carries (A specification, B graded by a named row in
+this repository, C reported with evidence outside it) and the prior-art page, which names RFC 9955 §3.3
+(July 2026) and ePrint 2017/460 (May 2017) as the nesting construction that precedes this binding.
+
+Line anchors on the published pages point into `main` at specific line numbers, so this note and the
+`Published reading` section it records were placed by appending rather than inserting. Two reads show that:
+
+```sh
+head -n 290 README.md   | sha256sum
+head -n 66 PROVENANCE.md | sha256sum
+```
+
+measured after both edits, against the values recorded before them:
+
+| Prefix | Digest after this note | Cited from |
+| --- | --- | --- |
+| `README.md` lines 1-290 | `3e7ae4ca294278c4a281e953545c6bff0ca8ab42293832b997618dfc881d4e48` | `README.md:71`, `README.md:280-284`, `README.md:290` |
+| `PROVENANCE.md` lines 1-66 | `4400e9ea04f9ca12208707df1d0a13014fdc4417a5c86c9317b6fe83dcd5da04` | `PROVENANCE.md:67-69` |
+
+The new `README.md` text occupies lines 297-307 of a 307-line file, and this section begins after line 235 of
+the previous 235-line file. `git diff --numstat` for the pair reads `12 0` and `N 0`: insertions, no deletions.
+Both gate instruments were re-run after the edits and read as they did before them:
+`sh tools/provenance-check.sh` grades 4 rows OK and skips the two `cr8OS-complete-quantum` commit dates that
+are not reachable from a public clone, and `sh tools/teeth-sweep.sh` kills M1-M5 with their own rows and
+reports `CONTROL-restored GREEN 15`.
