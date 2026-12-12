@@ -44,6 +44,14 @@ APIs, commands printed in `PROVENANCE.md`) and by the public specification repos
 quantum-web-standards/REFERENCES.md; the 2026-12-09 wave-ladder and delineation publications
 associate this repository with that published set.
 
+The stage theories on that ladder formalise a position stated as seven papers in
+[aevov/philosophy-of-intelligence](https://github.com/aevov/philosophy-of-intelligence), whose attribution record
+names Ifá cosmology as the root, and the same papers are pages at
+[spaces/wpwakanda/philosophy-of-intelligence](https://huggingface.co/spaces/wpwakanda/philosophy-of-intelligence).
+The condition set that carries the position into a checkable form is
+[aevov/physics-of-intelligence](https://github.com/aevov/physics-of-intelligence). The derivation runs from that
+position to the conditions to the substrate, and this repository is a specification rung on it.
+
 ## Visibility and licence
 
 This repository is public to read. That is not a licence grant, and the distinction matters here.
